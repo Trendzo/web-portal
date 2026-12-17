@@ -10,6 +10,7 @@ import {
   Folder,
   GanttChart,
   Inbox,
+  MessageSquare,
   LayoutDashboard,
   LayoutTemplate,
   Package,
@@ -108,6 +109,14 @@ const GROUPS: SidebarGroup[] = [
         activeWhen: (l) =>
           l.pathname.startsWith('/admin/disputes') ||
           l.pathname.startsWith('/admin/refund-reconciliation'),
+      },
+      {
+        // Contact + Store-partner forms from the public website.
+        to: '/admin/inquiries',
+        label: 'Website inquiries',
+        end: false,
+        icon: MessageSquare,
+        action: 'disputes.view',
       },
       {
         // Refunds we owe that no automatic rail can pay — COD cash and manual payouts.
@@ -311,10 +320,20 @@ export default function AdminLayout() {
   // One Disputes queue now covers every kind, so the badge counts all pending
   // items awaiting admin (former disputes + queries + complaints).
   const pendingTotal = (counts.data?.pendingDisputes ?? 0) + (counts.data?.pendingIssues ?? 0);
+  const inquiryCount = useQuery({
+    queryKey: ['admin', 'inquiries', 'new-count'],
+    queryFn: () => api<{ new: number }>('/admin/inquiries/new-count'),
+    enabled: permissions?.['disputes.view'] === true,
+    refetchInterval: 30_000,
+  });
   const groupsWithBadges = GROUPS.map((g) => ({
     ...g,
     items: g.items.map((it) =>
-      it.to === '/admin/disputes' ? { ...it, badge: pendingTotal } : it,
+      it.to === '/admin/disputes'
+        ? { ...it, badge: pendingTotal }
+        : it.to === '/admin/inquiries'
+          ? { ...it, badge: inquiryCount.data?.new ?? 0 }
+          : it,
     ),
   }));
   const visibleGroups = filterSidebarGroups(groupsWithBadges, permissions);
