@@ -206,6 +206,8 @@ function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClos
   const [storeId, setStoreId] = useState('');
   // Everything closed up to this instant is paid. Defaults to "now" when left empty.
   const [cutoff, setCutoff] = useState('');
+  const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [bankAccountId, setBankAccountId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewResp | null>(null);
@@ -224,7 +226,13 @@ function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClos
     mutationFn: () =>
       api('/admin/payouts/run-cycle', {
         method: 'POST',
-        body: { storeId: storeId.trim(), cutoff: cutoffIso(cutoff), bankAccountId: bankAccountId.trim() },
+        body: {
+          storeId: storeId.trim(),
+          cutoff: cutoffIso(cutoff),
+          bankAccountId: bankAccountId.trim(),
+          ...(reason.trim() ? { reason: reason.trim() } : {}),
+          ...(approvalId.trim() ? { approvalId: approvalId.trim() } : {}),
+        },
       }),
     onSuccess: () => {
       toast.success('Cycle started');
@@ -255,6 +263,7 @@ function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClos
             if (mode === 'preview') previewM.mutate();
             else {
               if (!bankAccountId.trim()) return setError('Bank account ID required.');
+              if (!reason.trim() && !approvalId.trim()) return setError('Give a reason, or paste the second admin approval id.');
               runM.mutate();
             }
           }}
@@ -275,6 +284,18 @@ function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClos
             <div>
               <Label required>Bank account</Label>
               <BankAccountSelect storeId={storeId} value={bankAccountId} onChange={setBankAccountId} />
+            </div>
+          )}
+          {mode === 'run' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="run-reason">Reason</Label>
+                <Input id="run-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Weekly settlement" />
+              </div>
+              <div>
+                <Label htmlFor="run-approval">Approval id (large payouts)</Label>
+                <Input id="run-approval" value={approvalId} onChange={(e) => setApprovalId(e.target.value)} placeholder="mapr_…" />
+              </div>
             </div>
           )}
 

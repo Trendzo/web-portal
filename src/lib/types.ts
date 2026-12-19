@@ -1808,8 +1808,7 @@ export type BillingMonthSummary = {
   totalGrossPaise: number;
   totalCommissionPaise: number;
   totalNetPaise: number;
-  closedAt: string | null;
-  gstReturnStatus: 'pending' | 'generating' | 'ready' | 'failed';
+  statementsClosed: number;
 };
 
 export type AdminPayoutRow = {

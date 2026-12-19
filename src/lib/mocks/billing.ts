@@ -97,8 +97,7 @@ export function mockBillingMonths(): BillingMonthSummary[] {
     totalGrossPaise: (12_00_00_000_00 - i * 80_00_000_00),
     totalCommissionPaise: (1_80_00_000_00 - i * 12_00_000_00),
     totalNetPaise: (10_20_00_000_00 - i * 68_00_000_00),
-    closedAt: i >= 2 ? new Date(now() - DAY * (i * 30 - 5)).toISOString() : null,
-    gstReturnStatus: i >= 2 ? 'ready' : 'pending',
+    statementsClosed: i >= 2 ? 84 - i * 4 : 0,
   }));
 }
 

@@ -240,13 +240,19 @@ function ReconcileDialog({
 }: { open: boolean; onClose: () => void; payoutId: string }) {
   const qc = useQueryClient();
   const [ref, setRef] = useState('');
+  const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
     mutationFn: () =>
       api(`/admin/payouts/${payoutId}/mark-complete`, {
         method: 'POST',
-        body: { bankConfirmationRef: ref.trim() },
+        body: {
+          bankConfirmationRef: ref.trim(),
+          ...(reason.trim() ? { reason: reason.trim() } : {}),
+          ...(approvalId.trim() ? { approvalId: approvalId.trim() } : {}),
+        },
       }),
     onSuccess: () => {
       toast.success('Payout marked reconciled');
@@ -269,7 +275,8 @@ function ReconcileDialog({
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
-            if (!ref.trim()) return setError('Bank confirmation reference is required.');
+            if (ref.trim().length < 12) return setError('Enter the bank UTR exactly as on the statement (12-22 letters/digits).');
+            if (!reason.trim() && !approvalId.trim()) return setError('Give a reason, or paste the second admin approval id.');
             submit.mutate();
           }}
           noValidate
@@ -281,8 +288,16 @@ function ReconcileDialog({
               value={ref}
               onChange={(e) => setRef(e.target.value)}
               placeholder="HDFCN10000123456"
-              maxLength={80}
+              maxLength={40}
             />
+          </div>
+          <div>
+            <Label htmlFor="bank-reason">Reason</Label>
+            <Input id="bank-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Transfer made from the settlement account" />
+          </div>
+          <div>
+            <Label htmlFor="bank-approval">Approval id (large payouts need a second admin)</Label>
+            <Input id="bank-approval" value={approvalId} onChange={(e) => setApprovalId(e.target.value)} placeholder="mapr_…" />
           </div>
           <FieldError>{error}</FieldError>
           <DialogFooter>
