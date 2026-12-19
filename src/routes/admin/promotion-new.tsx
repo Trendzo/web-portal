@@ -36,6 +36,7 @@ type FormValues = {
   totalUses?: number | null;
   perConsumerLimit?: number | null;
   status: 'draft' | 'scheduled' | 'active';
+  fundedBy: 'platform' | 'retailer';
   notes?: string;
   scope: Record<string, unknown>;
   stackableWith: string[];
@@ -56,6 +57,7 @@ export default function AdminPromotionNew() {
       totalUses: null,
       perConsumerLimit: 1,
       status: 'draft',
+      fundedBy: 'platform',
       scope: {},
       stackableWith: [],
       nonStackable: [],
@@ -72,6 +74,7 @@ export default function AdminPromotionNew() {
         validFrom: new Date(v.validFrom).toISOString(),
         validUntil: new Date(v.validUntil).toISOString(),
         status: v.status,
+        fundedBy: v.fundedBy,
       };
       if (v.storeId) payload.storeId = v.storeId;
       if (v.totalUses != null) payload.totalUses = v.totalUses;
@@ -192,6 +195,18 @@ export default function AdminPromotionNew() {
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="max-w-sm">
+              <Label required hint="Platform-funded discounts are paid back to the retailer at settlement; retailer-funded ones are not">
+                Who pays for this discount
+              </Label>
+              <Select value={watch('fundedBy')} onValueChange={(v) => setValue('fundedBy', v as 'platform' | 'retailer')}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="platform">Platform (reimburse the retailer)</SelectItem>
+                  <SelectItem value="retailer">Retailer (no reimbursement)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <SectionHeading title="Discount" />

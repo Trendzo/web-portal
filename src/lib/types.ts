@@ -445,6 +445,8 @@ export type Promotion = {
   mechanism: Mechanism;
   discountType: DiscountType;
   issuerType: IssuerType;
+  /** Who bears the discount: platform-funded discounts are reimbursed to the retailer. */
+  fundedBy: 'platform' | 'retailer';
   appliedTo: AppliedTo;
   scope: Scope;
   config: PromotionConfig;
