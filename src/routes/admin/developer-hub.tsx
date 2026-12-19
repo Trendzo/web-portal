@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { Page, PageHeader } from '@/components/ui/page';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { PlaceTestOrderPanel } from './orders/place';
 import { PricingSimulatorPanel } from './promotion-preview';
 
 /**
@@ -19,12 +18,6 @@ export default function AdminDeveloperHub() {
     () =>
       [
         {
-          key: 'place-test-order',
-          label: 'Place test order',
-          show: !perms || perms['simulate.run'] === true,
-          Panel: PlaceTestOrderPanel,
-        },
-        {
           key: 'pricing-simulator',
           label: 'Pricing simulator',
           show: !perms || perms['promotions.view'] === true,
@@ -34,7 +27,7 @@ export default function AdminDeveloperHub() {
     [perms],
   );
 
-  const fallback = tabs[0]?.key ?? 'place-test-order';
+  const fallback = tabs[0]?.key ?? 'pricing-simulator';
   const active = tabs.some((t) => t.key === params.get('tab')) ? params.get('tab')! : fallback;
 
   function setTab(key: string) {
@@ -49,7 +42,7 @@ export default function AdminDeveloperHub() {
       <PageHeader
         kicker="Developer"
         title="Developer only"
-        description="QA and simulation tools — place a test order through the full lifecycle, or model how the pricing engine resolves a cart."
+        description="Simulation tools — model how the pricing engine resolves a cart. (There is no way to place orders or mark payments on a customer's behalf: orders come from checkout and payment is confirmed only by the gateway.)"
       />
 
       <Tabs value={active} onValueChange={setTab}>

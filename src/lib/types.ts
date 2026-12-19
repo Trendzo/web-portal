@@ -903,19 +903,6 @@ export type DeliveryDetail = {
 /** Per-item door decision the agent records. */
 export type DoorDecision = 'kept' | 'returned' | 'refused' | 'return_rejected';
 
-export type PlaceOrderResult = {
-  orderId: string;
-  groupId: string;
-  status: OrderStatus;
-  pricing: PricingBreakdown;
-  alreadyExisted: boolean;
-};
-
-export type TestConsumerCreated = {
-  consumer: { id: string; email: string; phone: string; name: string };
-  addressId: string;
-};
-
 export type PricingBreakdown = {
   lineSubtotalPaise: number;
   appliedPromotions: Array<{
