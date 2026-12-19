@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Send } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { formatAge, formatPaise } from '@/lib/status';
 import type { EarlyDisbursementRequest } from '@/lib/types';
 import { Page, PageHeader, SectionHeading } from '@/components/ui/page';
@@ -41,8 +41,8 @@ export default function RetailerEarlyDisbursement() {
       setAmount('');
       setReason('');
       void queryClient.invalidateQueries({ queryKey: ['retailer', 'early-disbursement'] });
-    } catch {
-      toast.error('Failed to submit request');
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : 'Failed to submit request');
     } finally {
       setSubmitting(false);
     }
@@ -53,7 +53,7 @@ export default function RetailerEarlyDisbursement() {
       <PageHeader
         kicker="Payouts"
         title="Early payout"
-        description="Take part of your available balance before your next scheduled payout. Needs admin approval and a small fee for releasing it early."
+        description="Take part of your available balance before your next scheduled payout. Needs admin approval. You are paid for whole closed orders, oldest first, up to the amount you ask for."
       />
 
       <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
@@ -83,7 +83,7 @@ export default function RetailerEarlyDisbursement() {
                   <li key={r.id} className="rounded-md border border-line bg-bg-2/30 px-3 py-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[13px] text-ink">{formatPaise(r.amountPaise)}</span>
-                      <Badge tone={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'danger' : 'warning'}>{r.status}</Badge>
+                      <Badge tone={r.status === 'approved' || r.status === 'executed' ? 'success' : r.status === 'rejected' ? 'danger' : 'warning'}>{r.status}</Badge>
                     </div>
                     <p className="mt-1 text-[12px] text-ink-2">{r.reason}</p>
                     <div className="mt-1 text-[11.5px] text-ink-4">
