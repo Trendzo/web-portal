@@ -147,7 +147,7 @@ function UploadDialog({
   onOpenChange: (o: boolean) => void;
   onDone: () => void;
 }) {
-  const [gatewayName, setGatewayName] = useState('mock');
+  const [gatewayName, setGatewayName] = useState('razorpay');
   const [cycleStart, setCycleStart] = useState('');
   const [cycleEnd, setCycleEnd] = useState('');
   const [fileRef, setFileRef] = useState('');
@@ -193,7 +193,7 @@ function UploadDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <Label required>Gateway</Label>
-              <Input value={gatewayName} onChange={(e) => setGatewayName(e.target.value)} placeholder="mock" />
+              <Input value={gatewayName} onChange={(e) => setGatewayName(e.target.value)} placeholder="razorpay" />
             </div>
             <div>
               <Label>File ref (optional)</Label>
