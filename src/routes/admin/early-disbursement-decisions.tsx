@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Check, X } from 'lucide-react';
-import { api } from '@/lib/api';
+import { Banknote, Check, X } from 'lucide-react';
+import { api, ApiError } from '@/lib/api';
+import { approvalBody } from '@/components/admin/approval-id-field';
 import { formatAge, formatPaise } from '@/lib/status';
 import type { EarlyDisbursementRequest } from '@/lib/types';
 import { Card, CardContent } from '@/components/ui/card';
@@ -16,6 +17,7 @@ import { ReasonActionDialog } from '@/components/admin/reason-action-dialog';
 export function EarlyPayoutsPanel() {
   const queryClient = useQueryClient();
   const [rejecting, setRejecting] = useState<EarlyDisbursementRequest | null>(null);
+  const [executing, setExecuting] = useState<EarlyDisbursementRequest | null>(null);
   const { data, isLoading } = useQuery({
     queryKey: ['admin', 'early-disbursement-decisions'],
     queryFn: () => api<EarlyDisbursementRequest[]>('/admin/early-disbursement-decisions'),
@@ -29,6 +31,19 @@ export function EarlyPayoutsPanel() {
       void queryClient.invalidateQueries({ queryKey: ['admin', 'early-disbursement-decisions'] });
     } catch {
       toast.error('Failed to approve request');
+    }
+  }
+
+  async function execute(r: EarlyDisbursementRequest, reason: string, approvalId: string) {
+    try {
+      await api(`/admin/early-disbursement-decisions/${r.id}/execute`, {
+        method: 'POST',
+        body: { reason, ...approvalBody(approvalId) },
+      });
+      toast.success(`Early payout created for ${r.storeName}`);
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'early-disbursement-decisions'] });
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : 'Failed to execute request');
     }
   }
 
@@ -48,18 +63,20 @@ export function EarlyPayoutsPanel() {
   return (
     <div>
       <p className="mb-4 max-w-3xl text-[13px] text-ink-3 leading-relaxed">
-        Retailers asking to be paid early, before the normal payout date. Approve to pay them now
-        (the standard early-payout fee applies), or reject with a reason.
+        Retailers asking to be paid early, before the normal payout date. Approve a request, then
+        execute it: the retailer is paid for whole closed orders, oldest first, up to the amount
+        asked. The rest follows in the normal cycle.
       </p>
 
       <Tabs defaultValue="pending">
         <TabsList>
           <TabsTrigger value="pending">Pending <span className="ml-1.5 text-warning font-mono">{list.filter((r) => r.status === 'pending').length}</span></TabsTrigger>
           <TabsTrigger value="approved">Approved <span className="ml-1.5 text-ink-3">{list.filter((r) => r.status === 'approved').length}</span></TabsTrigger>
+          <TabsTrigger value="executed">Paid <span className="ml-1.5 text-ink-3">{list.filter((r) => r.status === 'executed').length}</span></TabsTrigger>
           <TabsTrigger value="rejected">Rejected <span className="ml-1.5 text-ink-3">{list.filter((r) => r.status === 'rejected').length}</span></TabsTrigger>
         </TabsList>
 
-        {(['pending', 'approved', 'rejected'] as const).map((tab) => (
+        {(['pending', 'approved', 'executed', 'rejected'] as const).map((tab) => (
           <TabsContent key={tab} value={tab}>
             {isLoading ? <Skeleton className="h-32" /> : (
               (() => {
@@ -74,13 +91,18 @@ export function EarlyPayoutsPanel() {
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-[14px] font-semibold text-ink">{r.storeName}</span>
-                                <Badge tone={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'danger' : 'warning'} pulse={r.status === 'pending'}>{r.status}</Badge>
+                                <Badge tone={r.status === 'approved' || r.status === 'executed' ? 'success' : r.status === 'rejected' ? 'danger' : 'warning'} pulse={r.status === 'pending'}>{r.status}</Badge>
                                 <Badge tone="neutral" flat>{formatPaise(r.amountPaise)}</Badge>
                               </div>
                               <p className="mt-1 text-[12.5px] text-ink-2">{r.reason}</p>
                               <div className="mt-1 text-[11.5px] text-ink-4">Requested {formatAge(r.requestedAt)}{r.decidedAt && <> · Decided {formatAge(r.decidedAt)}</>}</div>
                               {r.decisionNote && <p className="mt-1 text-[11.5px] italic text-ink-3">{r.decisionNote}</p>}
                             </div>
+                            {r.status === 'approved' && (
+                              <div className="flex gap-1.5 shrink-0">
+                                <Button size="sm" variant="accent" iconLeft={<Banknote className="size-3.5" />} onClick={() => setExecuting(r)}>Pay now</Button>
+                              </div>
+                            )}
                             {r.status === 'pending' && (
                               <div className="flex gap-1.5 shrink-0">
                                 <Button size="sm" variant="outline" className="text-danger border-danger/40 hover:bg-danger/5" iconLeft={<X className="size-3.5" />} onClick={() => setRejecting(r)}>Reject</Button>
@@ -98,6 +120,17 @@ export function EarlyPayoutsPanel() {
           </TabsContent>
         ))}
       </Tabs>
+
+      <ReasonActionDialog
+        open={Boolean(executing)}
+        title="Pay this early disbursement now?"
+        description="Creates a payout for the oldest closed orders that fit within the requested amount. Large amounts need a second admin's approval id."
+        confirmLabel="Create payout"
+        minReasonLength={5}
+        askApprovalId
+        onClose={() => setExecuting(null)}
+        onConfirm={(reason, approvalId) => { void execute(executing!, reason, approvalId); setExecuting(null); }}
+      />
 
       <ReasonActionDialog
         open={Boolean(rejecting)}

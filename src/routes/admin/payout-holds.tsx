@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label, FieldError } from '@/components/ui/label';
 import { StoreCombobox } from '@/components/ui/store-combobox';
+import { ApprovalIdField, approvalBody } from '@/components/admin/approval-id-field';
 
 type Hold = {
   id: string;
@@ -135,6 +136,7 @@ function CreateHoldDialog({ open, onClose }: { open: boolean; onClose: () => voi
   const [disputeId, setDisputeId] = useState('');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
@@ -146,6 +148,7 @@ function CreateHoldDialog({ open, onClose }: { open: boolean; onClose: () => voi
           disputeId: disputeId.trim(),
           amountPaise: Math.round(parseFloat(amount) * 100),
           reason: reason.trim(),
+          ...approvalBody(approvalId),
         },
       }),
     onSuccess: () => {
@@ -196,6 +199,7 @@ function CreateHoldDialog({ open, onClose }: { open: boolean; onClose: () => voi
               className="mt-1 w-full resize-none rounded-md border border-line bg-transparent px-3 py-2 text-[13.5px] text-ink focus:outline-none focus:ring-1 focus:ring-ink/30"
             />
           </div>
+          <ApprovalIdField id="hold-approval" value={approvalId} onChange={setApprovalId} />
           <FieldError>{error}</FieldError>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
@@ -210,13 +214,14 @@ function CreateHoldDialog({ open, onClose }: { open: boolean; onClose: () => voi
 function ReleaseDialog({ hold, onClose }: { hold: Hold; onClose: () => void }) {
   const qc = useQueryClient();
   const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
     mutationFn: () =>
       api(`/admin/payout-holds/${hold.id}/release`, {
         method: 'POST',
-        body: { reason: reason.trim() },
+        body: { reason: reason.trim(), ...approvalBody(approvalId) },
       }),
     onSuccess: () => {
       toast.success('Hold released');
@@ -253,6 +258,7 @@ function ReleaseDialog({ hold, onClose }: { hold: Hold; onClose: () => void }) {
               className="mt-1 w-full resize-none rounded-md border border-line bg-transparent px-3 py-2 text-[13.5px] text-ink focus:outline-none focus:ring-1 focus:ring-ink/30"
             />
           </div>
+          <ApprovalIdField id="rel-approval" value={approvalId} onChange={setApprovalId} />
           <FieldError>{error}</FieldError>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>

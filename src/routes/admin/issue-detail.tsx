@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Input, Textarea } from '@/components/ui/input';
+import { ApprovalIdField, approvalBody } from '@/components/admin/approval-id-field';
 import {
   Select,
   SelectContent,
@@ -78,6 +79,7 @@ export default function AdminIssueDetail() {
   const [decisionNote, setDecisionNote] = useState('');
   // Rupees input; required by the server for refund/split decisions.
   const [adjustmentRupees, setAdjustmentRupees] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [replyBody, setReplyBody] = useState('');
   const [assignId, setAssignId] = useState('');
   const [flagParty, setFlagParty] = useState<'consumer' | 'retailer'>('consumer');
@@ -104,6 +106,7 @@ export default function AdminIssueDetail() {
       // shows a clean slate (open-handlers may re-seed where appropriate).
       setDecision('no_refund');
       setDecisionNote('');
+      setApprovalId('');
       setAssignId('');
       setFlagParty('consumer');
       setFlagReason('');
@@ -124,9 +127,10 @@ export default function AdminIssueDetail() {
           decision,
           decisionNote,
           ...(needsAmount ? { adjustmentPaise: Math.round(Number(adjustmentRupees) * 100) } : {}),
+          ...approvalBody(approvalId),
         },
       }),
-    onSuccess: () => { toast.success('Decision recorded'); setDialog(null); setAdjustmentRupees(''); invalidate(); },
+    onSuccess: () => { toast.success('Decision recorded'); setDialog(null); setAdjustmentRupees(''); setApprovalId(''); invalidate(); },
     onError: (e) => toast.error(errMsg(e)),
   });
 
@@ -505,6 +509,9 @@ export default function AdminIssueDetail() {
                       <p className="mt-1 text-[11.5px] text-ink-3">
                         Refunds the consumer and debits this from the retailer's payout.
                       </p>
+                      <div className="mt-3">
+                        <ApprovalIdField id="issue-approval" value={approvalId} onChange={setApprovalId} />
+                      </div>
                     </div>
                   )}
                   <div>

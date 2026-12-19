@@ -1787,7 +1787,7 @@ export type PayoutCycle = {
   deductions?: Array<{ kind: string; label: string; amountPaise: number }>;
 };
 
-export type EarlyDisbursementStatus = 'pending' | 'approved' | 'rejected';
+export type EarlyDisbursementStatus = 'pending' | 'approved' | 'rejected' | 'executed';
 
 export type EarlyDisbursementRequest = {
   id: string;
