@@ -1493,6 +1493,8 @@ export type FeesConfig = {
   gstRateBp: number;
   tcsRateBp: number;
   couponGstMode: 'customer' | 'platform';
+  /** TCS rates scheduled to start in the future. */
+  tcsUpcoming: Array<{ rateBp: number; effectiveFrom: string }>;
   intraStateSplit: { cgstBp: number; sgstBp: number };
   interStateSplit: { igstBp: number };
   delivery: Record<DeliveryMethod, { baseFeePaise: number; perKmFeePaise: number }>;

@@ -17,8 +17,19 @@ type Draft = {
   baseDeliveryFee: Record<DeliveryMethod, number>;
   surgeMultiplier: number;
   tcsRateBp: number;
+  /** Local date-time (datetime-local) the new TCS rate starts. */
+  tcsEffectiveFrom: string;
   couponGstMode: 'customer' | 'platform';
 };
+
+/** Midnight tomorrow, local, as a datetime-local value: a rate change starts on a day boundary by default. */
+function defaultEffectiveFrom(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(0, 0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T00:00`;
+}
 
 function buildDraft(d: FeesConfig): Draft {
   return {
@@ -30,6 +41,7 @@ function buildDraft(d: FeesConfig): Draft {
     },
     surgeMultiplier: d.surgeMultiplier,
     tcsRateBp: d.tcsRateBp,
+    tcsEffectiveFrom: defaultEffectiveFrom(),
     couponGstMode: d.couponGstMode,
   };
 }
@@ -39,6 +51,7 @@ function diffDraft(server: Draft, draft: Draft) {
     baseDeliveryFee?: Partial<Record<DeliveryMethod, number>>;
     surgeMultiplier?: number;
     tcsRateBp?: number;
+    tcsEffectiveFrom?: string;
     couponGstMode?: 'customer' | 'platform';
   } = {};
   const fee: Partial<Record<DeliveryMethod, number>> = {};
@@ -47,7 +60,10 @@ function diffDraft(server: Draft, draft: Draft) {
   }
   if (Object.keys(fee).length > 0) out.baseDeliveryFee = fee;
   if (server.surgeMultiplier !== draft.surgeMultiplier) out.surgeMultiplier = draft.surgeMultiplier;
-  if (server.tcsRateBp !== draft.tcsRateBp) out.tcsRateBp = draft.tcsRateBp;
+  if (server.tcsRateBp !== draft.tcsRateBp) {
+    out.tcsRateBp = draft.tcsRateBp;
+    out.tcsEffectiveFrom = new Date(draft.tcsEffectiveFrom).toISOString();
+  }
   if (server.couponGstMode !== draft.couponGstMode) out.couponGstMode = draft.couponGstMode;
   return out;
 }
@@ -183,6 +199,26 @@ export function FeesPanel() {
               {formatChanged(data.lastChanged.tcs_rate_bp) && (
                 <p className="mt-1 text-[11px] text-ink-4">{formatChanged(data.lastChanged.tcs_rate_bp)}</p>
               )}
+              {draft.tcsRateBp !== data.tcsRateBp && (
+                <div className="mt-2">
+                  <label className="kicker mb-1 block" htmlFor="tcs-effective-from">Starts on</label>
+                  <input
+                    id="tcs-effective-from"
+                    type="datetime-local"
+                    value={draft.tcsEffectiveFrom}
+                    onChange={(e) => setDraft({ ...draft, tcsEffectiveFrom: e.target.value })}
+                    className="rounded border border-line-2 bg-bg px-2 py-1 text-[13px]"
+                  />
+                  <p className="mt-1 text-[11px] text-ink-4">
+                    Orders already placed keep the rate they were placed under. A second admin approves the change.
+                  </p>
+                </div>
+              )}
+              {data.tcsUpcoming.map((u) => (
+                <p key={u.effectiveFrom} className="mt-1 text-[11px] text-ink-4">
+                  Scheduled: {(u.rateBp / 100).toFixed(2)}% from {new Date(u.effectiveFrom).toLocaleString('en-IN')}
+                </p>
+              ))}
             </div>
             <div className="mt-5">
               <label className="kicker mb-1 block" htmlFor="coupon-gst-mode">GST on ClosetX-funded discounts</label>
