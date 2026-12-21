@@ -13,7 +13,6 @@ import { LeftoversPanel } from './tail-of-cycle';
 import { WalletPayoutsPanel } from './wallet-payouts';
 import { BillingPanel } from './billing-console';
 import { InvoiceOpsPanel } from './invoice-ops';
-import { InvoiceNumberingPanel } from './invoice-numbering';
 import { GstReturnsPanel } from './gst-returns';
 import { PaymentReconciliationPanel } from './payment-reconciliation';
 import { PaymentFailuresPanel } from './payment-failures';
@@ -64,7 +63,6 @@ export default function AdminMoney() {
         subs: [
           { key: 'billing', label: 'Monthly billing', show: can('payouts.view') && superOk, Panel: BillingPanel },
           { key: 'fix', label: 'Fix invoices', show: can('invoicing.numbering.edit'), Panel: InvoiceOpsPanel },
-          { key: 'numbering', label: 'Invoice numbering', show: can('invoicing.numbering.edit') && superOk, Panel: InvoiceNumberingPanel },
           { key: 'returns', label: 'GST returns', show: can('invoicing.gst_returns.generate'), Panel: GstReturnsPanel },
         ],
       },

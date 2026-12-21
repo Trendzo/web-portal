@@ -1709,15 +1709,6 @@ export type TaxInvoice = {
   createdAt: string;
 };
 
-export type InvoiceNumberingConfig = {
-  legalEntityId: string;
-  legalEntityName: string;
-  prefix: string;
-  pattern: string;
-  nextSequence: number;
-  resetCycle: 'never' | 'fiscal_year' | 'monthly';
-};
-
 export type GstReturnFile = {
   id: string;
   period: string;

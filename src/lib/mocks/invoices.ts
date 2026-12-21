@@ -1,6 +1,6 @@
 // MOCK_DEPENDENCY: §17 Consumer Invoicing
 
-import type { GstReturnFile, InvoiceNumberingConfig, TaxInvoice } from '@/lib/types';
+import type { GstReturnFile, TaxInvoice } from '@/lib/types';
 
 const DAY = 1000 * 60 * 60 * 24;
 const now = () => Date.now();
@@ -24,13 +24,6 @@ export function mockTaxInvoices(): TaxInvoice[] {
 
 export function mockTaxInvoice(id: string): TaxInvoice | undefined {
   return mockTaxInvoices().find((i) => i.id === id);
-}
-
-export function mockInvoiceNumbering(): InvoiceNumberingConfig[] {
-  return [
-    { legalEntityId: 'le_aurora_llp', legalEntityName: 'Aurora Boutique LLP', prefix: 'AUR', pattern: '{prefix}/{YYYY}/{MM}/{seq:04d}', nextSequence: 412, resetCycle: 'fiscal_year' },
-    { legalEntityId: 'le_saffron_pvtltd', legalEntityName: 'Saffron Studio Pvt Ltd', prefix: 'SAF', pattern: '{prefix}-{YYYY}{MM}-{seq:05d}', nextSequence: 188, resetCycle: 'monthly' },
-  ];
 }
 
 export function mockGstReturns(): GstReturnFile[] {
