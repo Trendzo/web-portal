@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Download, FileText } from 'lucide-react';
@@ -13,26 +13,39 @@ import { Empty } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
 
 const KIND_LABEL: Record<GstReturnFile['kind'], string> = {
-  gstr1: 'GSTR-1',
-  gstr3b: 'GSTR-3B',
+  gstr1: 'GSTR-1 (ClosetX commission invoices)',
   tcs_reconciliation: 'TCS reconciliation',
 };
+const KINDS = Object.keys(KIND_LABEL) as GstReturnFile['kind'][];
+
+/** The previous month on the Indian calendar, as YYYY-MM: the one a return is normally filed for. */
+function lastIstMonth(): string {
+  const ist = new Date(Date.now() + 5.5 * 3_600_000);
+  const m = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() - 1, 1));
+  return `${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, '0')}`;
+}
 
 export function GstReturnsPanel() {
   const queryClient = useQueryClient();
+  const [period, setPeriod] = useState(lastIstMonth);
+  const [kind, setKind] = useState<GstReturnFile['kind']>('gstr1');
+  const [busy, setBusy] = useState(false);
   const { data, isLoading } = useQuery({
     queryKey: ['admin', 'gst-returns'],
     queryFn: () => api<GstReturnFile[]>('/admin/gst-returns'),
   });
   const list = data ?? [];
 
-  async function generate(period: string, kind: GstReturnFile['kind']) {
+  async function generate(forPeriod: string, forKind: GstReturnFile['kind']) {
+    setBusy(true);
     try {
-      await api('/admin/gst-returns/generate', { method: 'POST', body: { period, kind } });
-      toast.success(`Generation queued for ${KIND_LABEL[kind]}`);
+      await api('/admin/gst-returns/generate', { method: 'POST', body: { period: forPeriod, kind: forKind } });
+      toast.success(`${KIND_LABEL[forKind]} for ${forPeriod} is ready`);
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : 'Could not generate the return');
+    } finally {
+      setBusy(false);
       void queryClient.invalidateQueries({ queryKey: ['admin', 'gst-returns'] });
-    } catch {
-      toast.error('Failed to queue generation');
     }
   }
 
@@ -48,9 +61,37 @@ export function GstReturnsPanel() {
   return (
     <div>
       <p className="mb-4 max-w-3xl text-[13px] text-ink-3 leading-relaxed">
-        Generate the monthly GSTR-1 and GSTR-3B files and the TCS reconciliation export. Each
-        generated file is a locked snapshot — generating again makes a new version.
+        ClosetX's own monthly GSTR-1 (the commission invoices it issues to sellers) and the TCS
+        reconciliation export, for an Indian calendar month. Each return is one private file: generating
+        it again replaces it. Sellers download their own GSTR-1 from their reports.
       </p>
+
+      <div className="mb-6 flex flex-wrap items-end gap-3">
+        <label className="text-[12px] text-ink-3">
+          Month
+          <input
+            type="month"
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+            className="mt-1 block rounded-md border border-line bg-bg px-2.5 py-1.5 text-[13px] text-ink"
+          />
+        </label>
+        <label className="text-[12px] text-ink-3">
+          Return
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as GstReturnFile['kind'])}
+            className="mt-1 block rounded-md border border-line bg-bg px-2.5 py-1.5 text-[13px] text-ink"
+          >
+            {KINDS.map((k) => (
+              <option key={k} value={k}>{KIND_LABEL[k]}</option>
+            ))}
+          </select>
+        </label>
+        <Button variant="accent" size="sm" disabled={busy || !/^\d{4}-\d{2}$/.test(period)} onClick={() => void generate(period, kind)}>
+          {busy ? 'Generating…' : 'Generate'}
+        </Button>
+      </div>
 
       {isLoading ? (
         <Skeleton className="h-72" />
@@ -83,11 +124,10 @@ export function GstReturnsPanel() {
                               Download
                             </a>
                           </Button>
-                        ) : (
-                          <Button size="sm" variant="accent" iconLeft={<FileText className="size-3.5" />} onClick={() => void generate(period, f.kind)}>
-                            Generate
-                          </Button>
-                        )}
+                        ) : null}
+                        <Button size="sm" variant="outline" iconLeft={<FileText className="size-3.5" />} disabled={busy} onClick={() => void generate(period, f.kind)}>
+                          {f.status === 'ready' ? 'Regenerate' : 'Generate'}
+                        </Button>
                       </div>
                     </li>
                   ))}

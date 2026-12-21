@@ -33,7 +33,6 @@ export function mockGstReturns(): GstReturnFile[] {
     const period = d.toISOString().slice(0, 7);
     return [
       { id: `gst_${period}_r1`, period, kind: 'gstr1' as const, generatedAt: i === 0 ? null : new Date(now() - DAY * (i * 30 - 5)).toISOString(), downloadUrl: i === 0 ? null : '#', status: i === 0 ? 'pending' as const : 'ready' as const },
-      { id: `gst_${period}_r3b`, period, kind: 'gstr3b' as const, generatedAt: i === 0 ? null : new Date(now() - DAY * (i * 30 - 4)).toISOString(), downloadUrl: i === 0 ? null : '#', status: i === 0 ? 'pending' as const : 'ready' as const },
       { id: `gst_${period}_tcs`, period, kind: 'tcs_reconciliation' as const, generatedAt: i === 0 ? null : new Date(now() - DAY * (i * 30 - 3)).toISOString(), downloadUrl: i === 0 ? null : '#', status: i === 0 ? 'pending' as const : 'ready' as const },
     ];
   }).flat();

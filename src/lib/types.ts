@@ -1715,7 +1715,7 @@ export type TaxInvoice = {
 export type GstReturnFile = {
   id: string;
   period: string;
-  kind: 'gstr1' | 'gstr3b' | 'tcs_reconciliation';
+  kind: 'gstr1' | 'tcs_reconciliation';
   generatedAt: string | null;
   downloadUrl: string | null;
   status: 'pending' | 'generating' | 'ready' | 'failed';
