@@ -138,7 +138,7 @@ function CreditNoteCard() {
 }
 
 function TaxInvoiceCard() {
-  const [payoutId, setPayoutId] = useState('');
+  const [orderId, setOrderId] = useState('');
   const [kind, setKind] = useState<'tax_invoice' | 'supplementary_invoice'>('tax_invoice');
   const [heldItemId, setHeldItemId] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -172,7 +172,7 @@ function TaxInvoiceCard() {
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
-            if (!payoutId.trim()) return setError('Payout ID required.');
+            if (!orderId.trim()) return setError('Order ID required.');
             submit.mutate();
           }}
           noValidate
