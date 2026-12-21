@@ -24,7 +24,7 @@ export function InvoiceOpsPanel() {
       </p>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <ReissueCommissionCard />
+        <IssueCommissionCard />
         <CreditNoteCard />
         <TaxInvoiceCard />
       </div>
@@ -32,46 +32,46 @@ export function InvoiceOpsPanel() {
   );
 }
 
-function ReissueCommissionCard() {
-  const [orderId, setOrderId] = useState('');
+function IssueCommissionCard() {
+  const [payoutId, setPayoutId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
     mutationFn: () =>
       api('/admin/invoices/commission/issue', {
         method: 'POST',
-        body: { orderId: orderId.trim() },
+        body: { payoutId: payoutId.trim() },
       }),
     onSuccess: () => {
-      toast.success('Commission invoice re-issued');
-      setOrderId('');
+      toast.success('Commission invoice issued');
+      setPayoutId('');
     },
-    onError: (e) => setError(e instanceof ApiError ? e.message : 'Re-issue failed'),
+    onError: (e) => setError(e instanceof ApiError ? e.message : 'Issue failed'),
   });
 
   return (
     <Card>
       <CardContent className="p-6">
-        <SectionHeading kicker="Platform fee" title="Re-issue platform-fee invoice" hint={<Receipt className="size-4 text-ink-3" />} />
+        <SectionHeading kicker="Platform fee" title="Issue commission invoice for a payout" hint={<Receipt className="size-4 text-ink-3" />} />
         <p className="mb-3 text-[12.5px] text-ink-3">
-          Use after correcting a fee on an order. The old invoice is cancelled and a new one is created with the updated amounts.
+          ClosetX issues one commission invoice per payout when the payout completes. Use this only if that did not happen: it issues the missing invoice, and does nothing if one already exists. An issued invoice is never edited; a later refund is reversed with a credit note.
         </p>
         <form
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
-            if (!orderId.trim()) return setError('Order ID required.');
+            if (!payoutId.trim()) return setError('Payout ID required.');
             submit.mutate();
           }}
           noValidate
         >
           <div>
-            <Label htmlFor="reissue-order" required>Order ID</Label>
-            <Input id="reissue-order" value={orderId} onChange={(e) => setOrderId(e.target.value)} />
+            <Label htmlFor="issue-payout" required>Payout ID</Label>
+            <Input id="issue-payout" value={payoutId} onChange={(e) => setPayoutId(e.target.value)} />
           </div>
           <FieldError>{error}</FieldError>
-          <Button type="submit" variant="ink" caps size="sm" loading={submit.isPending}>Re-issue</Button>
+          <Button type="submit" variant="ink" caps size="sm" loading={submit.isPending}>Issue</Button>
         </form>
       </CardContent>
     </Card>
@@ -138,7 +138,7 @@ function CreditNoteCard() {
 }
 
 function TaxInvoiceCard() {
-  const [orderId, setOrderId] = useState('');
+  const [payoutId, setPayoutId] = useState('');
   const [kind, setKind] = useState<'tax_invoice' | 'supplementary_invoice'>('tax_invoice');
   const [heldItemId, setHeldItemId] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -172,7 +172,7 @@ function TaxInvoiceCard() {
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
-            if (!orderId.trim()) return setError('Order ID required.');
+            if (!payoutId.trim()) return setError('Payout ID required.');
             submit.mutate();
           }}
           noValidate
