@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ApprovalIdField } from '@/components/admin/approval-id-field';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -21,8 +22,10 @@ type Props = {
   /** Min length for the reason — defaults to 3. */
   minReasonLength?: number;
   loading?: boolean;
+  /** Also ask for the second admin's approval id (money actions above the approval threshold). */
+  askApprovalId?: boolean;
   onClose: () => void;
-  onConfirm: (reason: string) => void;
+  onConfirm: (reason: string, approvalId: string) => void;
 };
 
 /**
@@ -38,13 +41,18 @@ export function ReasonActionDialog({
   danger = false,
   minReasonLength = 3,
   loading,
+  askApprovalId = false,
   onClose,
   onConfirm,
 }: Props) {
   const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
 
   useEffect(() => {
-    if (!open) setReason('');
+    if (!open) {
+      setReason('');
+      setApprovalId('');
+    }
   }, [open]);
 
   const trimmed = reason.trim();
@@ -71,13 +79,14 @@ export function ReasonActionDialog({
           />
           <FieldError>{error}</FieldError>
         </div>
+        {askApprovalId && <ApprovalIdField id="reason-action-approval" value={approvalId} onChange={setApprovalId} />}
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button
             variant={danger ? 'danger' : 'ink'}
             disabled={disabled}
             loading={loading ?? false}
-            onClick={() => onConfirm(trimmed)}
+            onClick={() => onConfirm(trimmed, approvalId.trim())}
           >
             {confirmLabel}
           </Button>

@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label, FieldError } from '@/components/ui/label';
 import { StoreCombobox } from '@/components/ui/store-combobox';
+import { ApprovalIdField, approvalBody } from '@/components/admin/approval-id-field';
 
 type Adjustment = {
   id: string;
@@ -105,6 +106,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const [direction, setDirection] = useState<'debit' | 'credit'>('debit');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
@@ -116,6 +118,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
           direction,
           amountPaise: Math.round(parseFloat(amount) * 100),
           reason: reason.trim(),
+          ...approvalBody(approvalId),
         },
       }),
     onSuccess: () => {
@@ -173,6 +176,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
               className="mt-1 w-full resize-none rounded-md border border-line bg-transparent px-3 py-2 text-[13.5px] text-ink focus:outline-none focus:ring-1 focus:ring-ink/30"
             />
           </div>
+          <ApprovalIdField id="adj-approval" value={approvalId} onChange={setApprovalId} />
           <FieldError>{error}</FieldError>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>

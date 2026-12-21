@@ -9,6 +9,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { approvalBody } from '@/components/admin/approval-id-field';
+import { ReasonActionDialog } from '@/components/admin/reason-action-dialog';
 import { MetaList } from '@/components/ui/meta-list';
 
 type Draft = {
@@ -59,13 +61,14 @@ export function FeesPanel() {
     queryFn: () => api<FeesConfig>('/admin/fees'),
   });
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
     if (data && !draft) setDraft(buildDraft(data));
   }, [data, draft]);
 
   const save = useMutation({
-    mutationFn: (body: ReturnType<typeof diffDraft>) =>
+    mutationFn: (body: ReturnType<typeof diffDraft> & { reason: string; approvalId?: string }) =>
       api<{ updated: string[] }>('/admin/fees', { method: 'PATCH', body }),
     onSuccess: (res) => {
       toast.success(`Updated ${res.updated.length} setting${res.updated.length === 1 ? '' : 's'}`);
@@ -82,19 +85,27 @@ export function FeesPanel() {
   const diff = diffDraft(serverDraft, draft);
   const dirty = Object.keys(diff).length > 0;
 
+  // A fee or TCS-rate change moves every future payout: it always needs a second admin's approval.
   const submit = () => {
-    if (!dirty) return;
-    if (draft.tcsRateBp !== serverDraft.tcsRateBp) {
-      const ok = window.confirm(
-        'Confirm the TCS rate change. Every new order will use this rate on its invoice.',
-      );
-      if (!ok) return;
-    }
-    save.mutate(diff);
+    if (dirty) setConfirming(true);
   };
 
   return (
     <div>
+      <ReasonActionDialog
+        open={confirming}
+        title="Save fee changes?"
+        description="Changes apply to every new order and to payouts. A second admin must have approved this exact change: paste their approval id."
+        confirmLabel="Save"
+        minReasonLength={5}
+        askApprovalId
+        loading={save.isPending}
+        onClose={() => setConfirming(false)}
+        onConfirm={(reason, approvalId) => {
+          setConfirming(false);
+          save.mutate({ ...diff, reason, ...approvalBody(approvalId) });
+        }}
+      />
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-3xl text-[13px] text-ink-3 leading-relaxed">
           Marketplace-wide fees. Every change is recorded and takes effect at the next checkout.

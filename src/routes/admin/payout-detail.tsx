@@ -62,6 +62,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Label, FieldError } from '@/components/ui/label';
+import { ApprovalIdField, approvalBody } from '@/components/admin/approval-id-field';
 
 type AdminPayout = PayoutCycle & { storeName: string };
 
@@ -240,13 +241,19 @@ function ReconcileDialog({
 }: { open: boolean; onClose: () => void; payoutId: string }) {
   const qc = useQueryClient();
   const [ref, setRef] = useState('');
+  const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
     mutationFn: () =>
       api(`/admin/payouts/${payoutId}/mark-complete`, {
         method: 'POST',
-        body: { bankConfirmationRef: ref.trim() },
+        body: {
+          bankConfirmationRef: ref.trim(),
+          ...(reason.trim() ? { reason: reason.trim() } : {}),
+          ...(approvalId.trim() ? { approvalId: approvalId.trim() } : {}),
+        },
       }),
     onSuccess: () => {
       toast.success('Payout marked reconciled');
@@ -269,7 +276,8 @@ function ReconcileDialog({
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
-            if (!ref.trim()) return setError('Bank confirmation reference is required.');
+            if (ref.trim().length < 12) return setError('Enter the bank UTR exactly as on the statement (12-22 letters/digits).');
+            if (!reason.trim() && !approvalId.trim()) return setError('Give a reason, or paste the second admin approval id.');
             submit.mutate();
           }}
           noValidate
@@ -281,8 +289,16 @@ function ReconcileDialog({
               value={ref}
               onChange={(e) => setRef(e.target.value)}
               placeholder="HDFCN10000123456"
-              maxLength={80}
+              maxLength={40}
             />
+          </div>
+          <div>
+            <Label htmlFor="bank-reason">Reason</Label>
+            <Input id="bank-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Transfer made from the settlement account" />
+          </div>
+          <div>
+            <Label htmlFor="bank-approval">Approval id (large payouts need a second admin)</Label>
+            <Input id="bank-approval" value={approvalId} onChange={(e) => setApprovalId(e.target.value)} placeholder="mapr_…" />
           </div>
           <FieldError>{error}</FieldError>
           <DialogFooter>
@@ -305,6 +321,7 @@ function HoldDialog({
   const [disputeId, setDisputeId] = useState('');
   const [amount, setAmount] = useState(String(Math.round(defaultAmount / 100)));
   const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
@@ -316,6 +333,7 @@ function HoldDialog({
           disputeId: disputeId.trim(),
           amountPaise: Math.round(parseFloat(amount) * 100),
           reason: reason.trim(),
+          ...approvalBody(approvalId),
         },
       }),
     onSuccess: () => {
@@ -361,6 +379,7 @@ function HoldDialog({
               className="mt-1 w-full resize-none rounded-md border border-line bg-transparent px-3 py-2 text-[13.5px] text-ink focus:outline-none focus:ring-1 focus:ring-ink/30"
             />
           </div>
+          <ApprovalIdField id="hold-approval" value={approvalId} onChange={setApprovalId} />
           <FieldError>{error}</FieldError>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
@@ -381,6 +400,7 @@ function AdjustmentDialog({
   const [direction, setDirection] = useState<'debit' | 'credit'>('debit');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = useMutation({
@@ -392,6 +412,7 @@ function AdjustmentDialog({
           direction,
           amountPaise: Math.round(parseFloat(amount) * 100),
           reason: reason.trim(),
+          ...approvalBody(approvalId),
         },
       }),
     onSuccess: () => {
@@ -453,6 +474,7 @@ function AdjustmentDialog({
               className="mt-1 w-full resize-none rounded-md border border-line bg-transparent px-3 py-2 text-[13.5px] text-ink focus:outline-none focus:ring-1 focus:ring-ink/30"
             />
           </div>
+          <ApprovalIdField id="adj-approval" value={approvalId} onChange={setApprovalId} />
           <FieldError>{error}</FieldError>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>

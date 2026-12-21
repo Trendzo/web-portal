@@ -18,6 +18,7 @@ import { GstReturnsPanel } from './gst-returns';
 import { PaymentReconciliationPanel } from './payment-reconciliation';
 import { PaymentFailuresPanel } from './payment-failures';
 import { FeesPanel } from './fees';
+import { MoneyApprovalsPanel } from './money-approvals';
 
 /**
  * Money hub — the whole settlement / invoicing / reconciliation / fees domain
@@ -51,6 +52,7 @@ export default function AdminMoney() {
           { key: 'runs', label: 'Payout runs', show: can('payouts.view'), Panel: PayoutsPipelinePanel },
           { key: 'holds', label: 'On hold', show: can('payouts.hold'), Panel: PayoutHoldsPanel },
           { key: 'adjustments', label: 'Adjustments', show: can('payouts.hold'), Panel: PayoutAdjustmentsPanel },
+          { key: 'approvals', label: 'Approvals', show: can('money_approvals.view'), Panel: MoneyApprovalsPanel },
           { key: 'early', label: 'Early payout requests', show: can('early_disbursement.decide'), Panel: EarlyPayoutsPanel },
           { key: 'leftovers', label: 'Leftover to settle', show: can('payouts.view'), Panel: LeftoversPanel },
           { key: 'wallet', label: 'Customer wallet payouts', show: can('wallet_payouts.process'), Panel: WalletPayoutsPanel },

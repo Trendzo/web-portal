@@ -28,12 +28,19 @@ import { bulkResultToast, runBulk } from '@/components/admin/bulk-result-toast';
 
 type PreviewResp = {
   grossPaise: number;
+  feesWithheldPaise: number;
+  returnedItemsPaise: number;
+  discountReimbursementPaise: number;
+  storeCashHeldPaise: number;
   commissionPaise: number;
   commissionTaxPaise: number;
   refundsHeldPaise: number;
   adjustmentsPaise: number;
   disputeLiabilitiesPaise: number;
   disputeHoldPaise: number;
+  recoveriesPaise: number;
+  carriedInPaise: number;
+  carriedForwardPaise: number;
   tcsPaise: number;
   netPaise: number;
   orderCount: number;
@@ -192,11 +199,15 @@ function Table({ list }: { list: AdminPayoutRow[] }) {
   );
 }
 
+const cutoffIso = (local: string) => (local ? new Date(local).toISOString() : new Date().toISOString());
+
 function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClose: () => void }) {
   const qc = useQueryClient();
   const [storeId, setStoreId] = useState('');
-  const [cycleStart, setCycleStart] = useState('');
-  const [cycleEnd, setCycleEnd] = useState('');
+  // Everything closed up to this instant is paid. Defaults to "now" when left empty.
+  const [cutoff, setCutoff] = useState('');
+  const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [bankAccountId, setBankAccountId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewResp | null>(null);
@@ -205,7 +216,7 @@ function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClos
     mutationFn: () =>
       api<PreviewResp>('/admin/payouts/preview', {
         method: 'POST',
-        body: { storeId: storeId.trim(), cycleStart, cycleEnd },
+        body: { storeId: storeId.trim(), cutoff: cutoffIso(cutoff) },
       }),
     onSuccess: (p) => setPreview(p),
     onError: (e) => setError(e instanceof ApiError ? e.message : 'Preview failed'),
@@ -215,7 +226,13 @@ function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClos
     mutationFn: () =>
       api('/admin/payouts/run-cycle', {
         method: 'POST',
-        body: { storeId: storeId.trim(), cycleStart, cycleEnd, bankAccountId: bankAccountId.trim() },
+        body: {
+          storeId: storeId.trim(),
+          cutoff: cutoffIso(cutoff),
+          bankAccountId: bankAccountId.trim(),
+          ...(reason.trim() ? { reason: reason.trim() } : {}),
+          ...(approvalId.trim() ? { approvalId: approvalId.trim() } : {}),
+        },
       }),
     onSuccess: () => {
       toast.success('Cycle started');
@@ -243,10 +260,10 @@ function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClos
             e.preventDefault();
             setError(null);
             if (!storeId.trim()) return setError('Store ID required.');
-            if (!cycleStart || !cycleEnd) return setError('Cycle start and end required.');
             if (mode === 'preview') previewM.mutate();
             else {
               if (!bankAccountId.trim()) return setError('Bank account ID required.');
+              if (!reason.trim() && !approvalId.trim()) return setError('Give a reason, or paste the second admin approval id.');
               runM.mutate();
             }
           }}
@@ -256,15 +273,12 @@ function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClos
             <Label required>Store</Label>
             <StoreCombobox value={storeId} onChange={setStoreId} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label htmlFor="cyc-start" required>Cycle start</Label>
-              <Input id="cyc-start" type="date" value={cycleStart} onChange={(e) => setCycleStart(e.target.value)} />
-            </div>
-            <div>
-              <Label htmlFor="cyc-end" required>Cycle end</Label>
-              <Input id="cyc-end" type="date" value={cycleEnd} onChange={(e) => setCycleEnd(e.target.value)} />
-            </div>
+          <div>
+            <Label htmlFor="cyc-cutoff">Pay everything closed up to</Label>
+            <Input id="cyc-cutoff" type="datetime-local" value={cutoff} onChange={(e) => setCutoff(e.target.value)} />
+            <p className="text-[11px] text-ink-4 mt-1">
+              Leave empty for now. Only orders whose return window has ended (closed) are paid, each order once.
+            </p>
           </div>
           {mode === 'run' && (
             <div>
@@ -272,19 +286,40 @@ function CycleDialog({ mode, onClose }: { mode: 'preview' | 'run' | null; onClos
               <BankAccountSelect storeId={storeId} value={bankAccountId} onChange={setBankAccountId} />
             </div>
           )}
+          {mode === 'run' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="run-reason">Reason</Label>
+                <Input id="run-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Weekly settlement" />
+              </div>
+              <div>
+                <Label htmlFor="run-approval">Approval id (large payouts)</Label>
+                <Input id="run-approval" value={approvalId} onChange={(e) => setApprovalId(e.target.value)} placeholder="mapr_…" />
+              </div>
+            </div>
+          )}
 
           {preview && (
             <Card>
               <CardContent className="p-4 space-y-1 text-[12.5px]">
-                <Row label="Gross" value={formatPaise(preview.grossPaise)} />
+                <Row label="Gross (customer paid)" value={formatPaise(preview.grossPaise)} />
+                <Row label="Order fees kept by platform" value={`−${formatPaise(preview.feesWithheldPaise)}`} tone="warn" />
+                <Row label="Returned items" value={`−${formatPaise(preview.returnedItemsPaise)}`} tone="warn" />
+                <Row label="Platform-funded discounts reimbursed" value={formatPaise(preview.discountReimbursementPaise)} />
+                <Row label="Cash the store already collected" value={`−${formatPaise(preview.storeCashHeldPaise)}`} tone="warn" />
                 <Row label="Commission" value={`−${formatPaise(preview.commissionPaise)}`} tone="warn" />
                 <Row label="Commission GST" value={`−${formatPaise(preview.commissionTaxPaise)}`} tone="warn" />
                 <Row label="TCS" value={`−${formatPaise(preview.tcsPaise)}`} tone="warn" />
                 <Row label="Refunds held back" value={`−${formatPaise(preview.refundsHeldPaise)}`} tone="warn" />
                 <Row label="Money held for disputes" value={`−${formatPaise(preview.disputeHoldPaise)}`} tone="warn" />
-                <Row label="Adjustments" value={formatPaise(preview.adjustmentsPaise)} />
+                <Row label="Adjustments" value={formatPaise(preview.adjustmentsPaise + preview.disputeLiabilitiesPaise)} />
+                <Row label="Recovered after earlier payouts" value={`−${formatPaise(preview.recoveriesPaise)}`} tone="warn" />
+                <Row label="Shortfall carried in" value={`−${formatPaise(preview.carriedInPaise)}`} tone="warn" />
                 <div className="border-t border-line my-1" />
                 <Row label="Net" value={formatPaise(preview.netPaise)} tone="good" />
+                {preview.carriedForwardPaise > 0 && (
+                  <Row label="Owed to platform, carried to next cycle" value={formatPaise(preview.carriedForwardPaise)} tone="warn" />
+                )}
                 <div className="text-[11px] text-ink-4 mt-2">
                   {preview.orderCount} orders · {preview.activeHoldIds.length} amounts held · {preview.unattachedAdjustmentIds.length} adjustments pending
                 </div>

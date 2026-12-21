@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Lock, Play } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
-import { formatAge, formatPaise } from '@/lib/status';
+import { formatPaise } from '@/lib/status';
 import type { BillingMonthSummary } from '@/lib/types';
 import { SectionHeading } from '@/components/ui/page';
 import { Card, CardContent } from '@/components/ui/card';
@@ -39,8 +39,8 @@ export function BillingPanel() {
   return (
     <div>
       <p className="mb-4 max-w-3xl text-[13px] text-ink-3 leading-relaxed">
-        This month's billing, past months, and whether each month's GST file is ready. Closing the
-        open month is final — you can't reopen it once closed.
+        This month's billing and past months. Closing a month writes one statement per store and is
+        final — you can't reopen it once closed. Months follow IST calendar months.
       </p>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -102,8 +102,7 @@ export function BillingPanel() {
                   <th className="px-3 py-2 text-right font-medium text-ink-3">Gross</th>
                   <th className="px-3 py-2 text-right font-medium text-ink-3">Commission</th>
                   <th className="px-3 py-2 text-right font-medium text-ink-3">Net</th>
-                  <th className="px-3 py-2 text-left font-medium text-ink-3">Closed</th>
-                  <th className="px-3 py-2 text-left font-medium text-ink-3">GST file</th>
+                  <th className="px-3 py-2 text-right font-medium text-ink-3">Statements closed</th>
                 </tr>
               </thead>
               <tbody>
@@ -115,8 +114,7 @@ export function BillingPanel() {
                     <td className="px-3 py-2 text-right font-mono">{formatPaise(m.totalGrossPaise)}</td>
                     <td className="px-3 py-2 text-right font-mono">{formatPaise(m.totalCommissionPaise)}</td>
                     <td className="px-3 py-2 text-right font-mono">{formatPaise(m.totalNetPaise)}</td>
-                    <td className="px-3 py-2 text-[11.5px] text-ink-3">{m.closedAt ? formatAge(m.closedAt) : '—'}</td>
-                    <td className="px-3 py-2"><Badge tone={m.gstReturnStatus === 'ready' ? 'success' : 'warning'}>{m.gstReturnStatus}</Badge></td>
+                    <td className="px-3 py-2 text-right">{m.statementsClosed} / {m.storesIncluded}</td>
                   </tr>
                 ))}
               </tbody>

@@ -445,6 +445,8 @@ export type Promotion = {
   mechanism: Mechanism;
   discountType: DiscountType;
   issuerType: IssuerType;
+  /** Who bears the discount: platform-funded discounts are reimbursed to the retailer. */
+  fundedBy: 'platform' | 'retailer';
   appliedTo: AppliedTo;
   scope: Scope;
   config: PromotionConfig;
@@ -902,19 +904,6 @@ export type DeliveryDetail = {
 
 /** Per-item door decision the agent records. */
 export type DoorDecision = 'kept' | 'returned' | 'refused' | 'return_rejected';
-
-export type PlaceOrderResult = {
-  orderId: string;
-  groupId: string;
-  status: OrderStatus;
-  pricing: PricingBreakdown;
-  alreadyExisted: boolean;
-};
-
-export type TestConsumerCreated = {
-  consumer: { id: string; email: string; phone: string; name: string };
-  addressId: string;
-};
 
 export type PricingBreakdown = {
   lineSubtotalPaise: number;
@@ -1800,7 +1789,7 @@ export type PayoutCycle = {
   deductions?: Array<{ kind: string; label: string; amountPaise: number }>;
 };
 
-export type EarlyDisbursementStatus = 'pending' | 'approved' | 'rejected';
+export type EarlyDisbursementStatus = 'pending' | 'approved' | 'rejected' | 'executed';
 
 export type EarlyDisbursementRequest = {
   id: string;
@@ -1821,8 +1810,7 @@ export type BillingMonthSummary = {
   totalGrossPaise: number;
   totalCommissionPaise: number;
   totalNetPaise: number;
-  closedAt: string | null;
-  gstReturnStatus: 'pending' | 'generating' | 'ready' | 'failed';
+  statementsClosed: number;
 };
 
 export type AdminPayoutRow = {

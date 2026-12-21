@@ -205,6 +205,7 @@ export default function AdminPromotionDetail() {
                   },
                   { label: 'Issued by', value: p.issuerType },
                   { label: 'Clubbing slot', value: p.appliedTo },
+                  { label: 'Funded by', value: p.fundedBy === 'retailer' ? 'Retailer' : 'Platform (retailer reimbursed)' },
                 ]}
               />
             </div>
