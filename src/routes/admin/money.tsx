@@ -62,7 +62,7 @@ export default function AdminMoney() {
         label: 'Invoices & GST',
         subs: [
           { key: 'billing', label: 'Monthly billing', show: can('payouts.view') && superOk, Panel: BillingPanel },
-          { key: 'fix', label: 'Fix invoices', show: can('invoicing.numbering.edit'), Panel: InvoiceOpsPanel },
+          { key: 'fix', label: 'Fix invoices', show: can('invoicing.issue'), Panel: InvoiceOpsPanel },
           { key: 'returns', label: 'GST returns', show: can('invoicing.gst_returns.generate'), Panel: GstReturnsPanel },
         ],
       },

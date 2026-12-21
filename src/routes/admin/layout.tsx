@@ -145,7 +145,7 @@ const GROUPS: SidebarGroup[] = [
           'payouts.hold',
           'early_disbursement.decide',
           'wallet_payouts.process',
-          'invoicing.numbering.edit',
+          'invoicing.issue',
           'invoicing.gst_returns.generate',
           'refunds.view',
           'platform_config.view',
