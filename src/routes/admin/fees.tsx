@@ -17,6 +17,7 @@ type Draft = {
   baseDeliveryFee: Record<DeliveryMethod, number>;
   surgeMultiplier: number;
   tcsRateBp: number;
+  couponGstMode: 'customer' | 'platform';
 };
 
 function buildDraft(d: FeesConfig): Draft {
@@ -29,6 +30,7 @@ function buildDraft(d: FeesConfig): Draft {
     },
     surgeMultiplier: d.surgeMultiplier,
     tcsRateBp: d.tcsRateBp,
+    couponGstMode: d.couponGstMode,
   };
 }
 
@@ -37,6 +39,7 @@ function diffDraft(server: Draft, draft: Draft) {
     baseDeliveryFee?: Partial<Record<DeliveryMethod, number>>;
     surgeMultiplier?: number;
     tcsRateBp?: number;
+    couponGstMode?: 'customer' | 'platform';
   } = {};
   const fee: Partial<Record<DeliveryMethod, number>> = {};
   for (const m of Object.keys(server.baseDeliveryFee) as DeliveryMethod[]) {
@@ -45,6 +48,7 @@ function diffDraft(server: Draft, draft: Draft) {
   if (Object.keys(fee).length > 0) out.baseDeliveryFee = fee;
   if (server.surgeMultiplier !== draft.surgeMultiplier) out.surgeMultiplier = draft.surgeMultiplier;
   if (server.tcsRateBp !== draft.tcsRateBp) out.tcsRateBp = draft.tcsRateBp;
+  if (server.couponGstMode !== draft.couponGstMode) out.couponGstMode = draft.couponGstMode;
   return out;
 }
 
@@ -179,6 +183,22 @@ export function FeesPanel() {
               {formatChanged(data.lastChanged.tcs_rate_bp) && (
                 <p className="mt-1 text-[11px] text-ink-4">{formatChanged(data.lastChanged.tcs_rate_bp)}</p>
               )}
+            </div>
+            <div className="mt-5">
+              <label className="kicker mb-1 block" htmlFor="coupon-gst-mode">GST on ClosetX-funded discounts</label>
+              <select
+                id="coupon-gst-mode"
+                value={draft.couponGstMode}
+                onChange={(e) => setDraft({ ...draft, couponGstMode: e.target.value as 'customer' | 'platform' })}
+                className="rounded border border-line-2 bg-bg px-2 py-1 text-[13px]"
+              >
+                <option value="platform">ClosetX pays the GST (customer price unchanged)</option>
+                <option value="customer">Customer pays the GST (discount is a payment against the total)</option>
+              </select>
+              <p className="mt-1 text-[11px] text-ink-4">
+                Applies to orders placed after the change. The invoice always shows the full value, with the discount
+                as paid by ClosetX. {formatChanged(data.lastChanged.coupon_gst_mode)}
+              </p>
             </div>
           </CardContent>
         </Card>

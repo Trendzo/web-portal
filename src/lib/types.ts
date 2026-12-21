@@ -1492,11 +1492,12 @@ export type FeesConfig = {
   surgeMultiplier: number;
   gstRateBp: number;
   tcsRateBp: number;
+  couponGstMode: 'customer' | 'platform';
   intraStateSplit: { cgstBp: number; sgstBp: number };
   interStateSplit: { igstBp: number };
   delivery: Record<DeliveryMethod, { baseFeePaise: number; perKmFeePaise: number }>;
   platformFeeOverrides: Array<{ retailerId: string; retailerName: string; platformFeeBp: number; reason: string }>;
-  lastChanged: Partial<Record<'base_delivery_fee_table' | 'surge_multiplier' | 'tcs_rate_bp', { at: string; by: string | null }>>;
+  lastChanged: Partial<Record<'base_delivery_fee_table' | 'surge_multiplier' | 'tcs_rate_bp' | 'coupon_gst_mode', { at: string; by: string | null }>>;
 };
 
 export type RetailerFeeView = {
