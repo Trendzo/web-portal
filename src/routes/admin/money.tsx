@@ -18,6 +18,7 @@ import { PaymentReconciliationPanel } from './payment-reconciliation';
 import { PaymentFailuresPanel } from './payment-failures';
 import { FeesPanel } from './fees';
 import { MoneyApprovalsPanel } from './money-approvals';
+import { FinanceHealthPanel } from './finance-health';
 
 /**
  * Money hub — the whole settlement / invoicing / reconciliation / fees domain
@@ -72,6 +73,13 @@ export default function AdminMoney() {
         subs: [
           { key: 'payments', label: 'Match gateway statements', show: can('refunds.view'), Panel: PaymentReconciliationPanel },
           { key: 'failures', label: 'Failed payments', show: can('refunds.view'), Panel: PaymentFailuresPanel },
+        ],
+      },
+      {
+        key: 'health',
+        label: 'Health',
+        subs: [
+          { key: 'checks', label: 'Money checks', show: can('finance_health.view'), Panel: FinanceHealthPanel },
         ],
       },
       {
