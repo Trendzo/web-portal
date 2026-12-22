@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FileText, Receipt } from 'lucide-react';
+import { FileText, Receipt, Wrench } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { SectionHeading } from '@/components/ui/page';
 import { Card, CardContent } from '@/components/ui/card';
@@ -27,8 +27,70 @@ export function InvoiceOpsPanel() {
         <IssueCommissionCard />
         <CreditNoteCard />
         <TaxInvoiceCard />
+        <RepairCard />
       </div>
     </div>
+  );
+}
+
+type RepairReport = {
+  dryRun: boolean;
+  invoicesIssued: unknown[];
+  linesWritten: unknown[];
+  creditNotesIssued: unknown[];
+  commissionInvoicesIssued: unknown[];
+  rendersQueued: unknown[];
+  failed: { step: string; subjectId: string; error: string }[];
+};
+
+/** Find the tax documents that should exist and do not, then fix them. Always preview first. */
+function RepairCard() {
+  const [report, setReport] = useState<RepairReport | null>(null);
+  const run = useMutation({
+    mutationFn: (dryRun: boolean) => api<RepairReport>('/admin/invoices/repair', { method: 'POST', body: { dryRun } }),
+    onSuccess: (r) => {
+      setReport(r);
+      toast.success(r.dryRun ? 'Preview ready' : 'Repair finished');
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Repair failed'),
+  });
+  const rows: [string, number][] = report
+    ? [
+        ['Orders to invoice', report.invoicesIssued.length],
+        ['Invoices to give lines', report.linesWritten.length],
+        ['Refunds to credit', report.creditNotesIssued.length],
+        ['Payouts to invoice', report.commissionInvoicesIssued.length],
+        ['PDFs to draw', report.rendersQueued.length],
+      ]
+    : [];
+  const total = rows.reduce((s, [, n]) => s + n, 0);
+
+  return (
+    <Card>
+      <CardContent className="p-6">
+        <SectionHeading kicker="Check" title="Find and fix missing documents" hint={<Wrench className="size-4 text-ink-3" />} />
+        <p className="mb-3 text-[12.5px] text-ink-3">
+          Looks for delivered orders with no invoice, invoices with no lines, refunds with no credit note, completed payouts with no commission invoice, and documents with no PDF. Preview first; running it issues only what is missing, dated by the delivery or refund. Run it before generating a GSTR-1: a month with documents that have no lines cannot be filed.
+        </p>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" disabled={run.isPending} onClick={() => run.mutate(true)}>Preview</Button>
+          <Button size="sm" disabled={run.isPending || !report || !report.dryRun || total === 0} onClick={() => run.mutate(false)}>
+            Fix what the preview found
+          </Button>
+        </div>
+        {report && (
+          <div className="mt-4 space-y-1 text-[12.5px] text-ink-2">
+            <p className="font-medium text-ink">{report.dryRun ? 'Preview' : 'Done'}</p>
+            {rows.map(([label, n]) => (
+              <p key={label}>{label}: {n}</p>
+            ))}
+            {report.failed.length > 0 && (
+              <p className="text-danger">{report.failed.length} could not be repaired, for example {report.failed[0]!.step} {report.failed[0]!.subjectId}: {report.failed[0]!.error}</p>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
