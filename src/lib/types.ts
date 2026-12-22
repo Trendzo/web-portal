@@ -1571,6 +1571,8 @@ export type WalletPayout = {
   claimWindowEndsAt: string;
   status: WalletPayoutStatus;
   bankAccountMasked: string | null;
+  utr: string | null;
+  failureReason: string | null;
   paidAt: string | null;
 };
 

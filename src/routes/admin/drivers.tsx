@@ -4,6 +4,10 @@ import { Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError } from '@/lib/api';
 import { formatAge } from '@/lib/status';
+import { approvalBody, ApprovalIdField } from '@/components/admin/approval-id-field';
+import { ReasonActionDialog } from '@/components/admin/reason-action-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FieldError, Label } from '@/components/ui/label';
 import { Empty } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -60,15 +64,31 @@ export function DriversPanel() {
     refetchInterval: 15_000,
   });
 
+  // A driver holding the platform's cash is suspended only on an explicit yes: the server answers 409 with the
+  // amount held, we ask, and the confirmed call carries `acknowledgeOutstandingCash`.
+  const [holdingCash, setHoldingCash] = useState<{ id: string; outstandingPaise: number } | null>(null);
+  const [repaying, setRepaying] = useState<Driver | null>(null);
+
   const setStatusM = useMutation({
-    mutationFn: (v: { id: string; action: 'suspend' | 'activate' }) =>
-      api(`/admin/drivers/${v.id}/${v.action}`, { method: 'POST' }),
+    mutationFn: (v: { id: string; action: 'suspend' | 'activate'; acknowledgeOutstandingCash?: boolean; reason?: string }) =>
+      api(`/admin/drivers/${v.id}/${v.action}`, {
+        method: 'POST',
+        body: v.action === 'suspend' ? { acknowledgeOutstandingCash: v.acknowledgeOutstandingCash ?? false, ...(v.reason && { reason: v.reason }) } : {},
+      }),
     onSuccess: (_r, v) => {
       toast.success(v.action === 'suspend' ? 'Driver suspended' : 'Driver activated');
+      setHoldingCash(null);
       void qc.invalidateQueries({ queryKey: ['admin', 'drivers'] });
       void qc.invalidateQueries({ queryKey: ['admin', 'dispatch'] });
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Action failed'),
+    onError: (e, v) => {
+      const held = e instanceof ApiError ? (e.details as { outstandingPaise?: number } | undefined)?.outstandingPaise : undefined;
+      if (v.action === 'suspend' && e instanceof ApiError && e.status === 409 && held && held > 0) {
+        setHoldingCash({ id: v.id, outstandingPaise: held });
+        return;
+      }
+      toast.error(e instanceof ApiError ? e.message : 'Action failed');
+    },
   });
 
   // COD deposit desk: confirm books the 'deposited' ledger entry; reject moves nothing.
@@ -76,7 +96,7 @@ export function DriversPanel() {
     mutationFn: (v: { driverId: string; depositId: string; action: 'confirm' | 'reject' }) =>
       api(`/admin/drivers/${v.driverId}/cash/deposits/${v.depositId}/${v.action}`, {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: {},
       }),
     onSuccess: (_r, v) => {
       toast.success(v.action === 'confirm' ? 'Deposit confirmed — cash booked' : 'Deposit rejected');
@@ -158,6 +178,16 @@ export function DriversPanel() {
                     <div className="tabular-nums text-ink-2">
                       {d.cashOutstandingPaise > 0 ? inr(d.cashOutstandingPaise) : <span className="text-ink-4">—</span>}
                     </div>
+                    {d.cashOutstandingPaise < 0 && (
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <Badge tone="info">owed {inr(-d.cashOutstandingPaise)}</Badge>
+                        {canManage && (
+                          <Button variant="outline" size="sm" className="h-6 px-2 text-[11px]" onClick={() => setRepaying(d)}>
+                            Repay
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     {d.pendingDeposit && (
                       <div className="mt-1 flex items-center gap-1.5">
                         <Badge tone="warning">deposit {inr(d.pendingDeposit.amountPaise)}</Badge>
@@ -218,6 +248,94 @@ export function DriversPanel() {
           </table>
         </div>
       )}
+      <ReasonActionDialog
+        open={holdingCash !== null}
+        danger
+        title="This driver holds the platform's cash"
+        description={`${holdingCash ? inr(holdingCash.outstandingPaise) : ''} of collected cash is still with this driver. Suspending does not clear it: someone must collect it. Suspend anyway?`}
+        confirmLabel="Suspend anyway"
+        loading={setStatusM.isPending}
+        onClose={() => setHoldingCash(null)}
+        onConfirm={(reason) => holdingCash && setStatusM.mutate({ id: holdingCash.id, action: 'suspend', acknowledgeOutstandingCash: true, reason })}
+      />
+      {repaying && (
+        <RepayDialog
+          driver={repaying}
+          onClose={() => setRepaying(null)}
+          onDone={() => void qc.invalidateQueries({ queryKey: ['admin', 'drivers'] })}
+        />
+      )}
     </div>
+  );
+}
+
+/** Repay a driver the cash he paid out of pocket at a pickup. Never more than the platform owes him. */
+function RepayDialog({ driver, onClose, onDone }: { driver: Driver; onClose: () => void; onDone: () => void }) {
+  const owedPaise = -driver.cashOutstandingPaise;
+  const [rupees, setRupees] = useState(String(owedPaise / 100));
+  const [reason, setReason] = useState('');
+  const [approvalId, setApprovalId] = useState('');
+  const [error, setError] = useState('');
+  // One key per dialog: a retry or the second try after the approval is the same repayment.
+  const [idempotencyKey] = useState(() => `repay-${crypto.randomUUID()}`);
+  const amountPaise = Math.round(Number(rupees) * 100);
+
+  const submit = useMutation({
+    mutationFn: () =>
+      api(`/admin/drivers/${driver.id}/cash/reimburse`, {
+        method: 'POST',
+        body: { amountPaise, idempotencyKey, reason: reason.trim(), ...approvalBody(approvalId) },
+      }),
+    onSuccess: () => {
+      toast.success('Repayment recorded');
+      onDone();
+      onClose();
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === 'approval_required') {
+        const id = (e.details as { approvalId?: string } | undefined)?.approvalId;
+        setError(`A second admin must approve this. Approval request ${id ?? ''} is open: ask them to approve it, then save again.`);
+        if (id) setApprovalId(id);
+        return;
+      }
+      setError(e instanceof ApiError ? e.message : 'Failed');
+    },
+  });
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Repay {driver.name ?? driver.phone}</DialogTitle>
+          <DialogDescription>
+            He paid {inr(owedPaise)} of refunds out of his own pocket. Record what you handed back; it cannot be more than that.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div>
+            <Label required>Amount (₹)</Label>
+            <Input mono type="number" min={0} step="0.01" value={rupees} onChange={(e) => setRupees(e.target.value)} />
+          </div>
+          <div>
+            <Label required>Reason</Label>
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. cash handed over at the ops desk" />
+          </div>
+          <ApprovalIdField id="repay-approval" value={approvalId} onChange={setApprovalId} />
+          <FieldError>{error}</FieldError>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button
+            variant="ink"
+            caps
+            loading={submit.isPending}
+            disabled={!(amountPaise > 0) || amountPaise > owedPaise || reason.trim().length < 5}
+            onClick={() => { setError(''); submit.mutate(); }}
+          >
+            Record repayment
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
