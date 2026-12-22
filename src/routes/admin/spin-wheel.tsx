@@ -89,6 +89,7 @@ type Wheel = {
   maxClaimsPerConsumer: number | null;
   guestSpinAllowed: boolean;
   claimWindowHours: number;
+  pointsBudget: number | null;
   validFrom: string;
   validUntil: string;
   segmentCount?: number;
@@ -306,6 +307,7 @@ function WheelSettings({ wheel, canEdit }: { wheel: Wheel; canEdit: boolean }) {
       maxClaimsPerConsumer: wheel.maxClaimsPerConsumer,
       guestSpinAllowed: wheel.guestSpinAllowed,
       claimWindowHours: wheel.claimWindowHours,
+      pointsBudget: wheel.pointsBudget,
       validFrom: toLocalInput(wheel.validFrom),
       validUntil: toLocalInput(wheel.validUntil),
     }),
@@ -409,6 +411,25 @@ function WheelSettings({ wheel, canEdit }: { wheel: Wheel; canEdit: boolean }) {
               disabled={!canEdit}
               onChange={(e) => set('claimWindowHours', Number(e.target.value))}
             />
+            <p className="mt-1 text-[11.5px] text-ink-3">
+              A win nobody collects in time lapses, and the prize it held goes back on the wheel.
+            </p>
+          </div>
+
+          <div>
+            <Label hint="points the wheel may promise in total — blank for no ceiling">Points budget</Label>
+            <Input
+              mono
+              type="number"
+              min={1}
+              value={draft.pointsBudget ?? ''}
+              disabled={!canEdit}
+              onChange={(e) => set('pointsBudget', e.target.value === '' ? null : Number(e.target.value))}
+            />
+            <p className="mt-1 text-[11.5px] text-ink-3">
+              Counts wins waiting to be collected and wins already collected. Once a points slice would go
+              past it, that slice stops coming up.
+            </p>
           </div>
 
           <div>
@@ -843,6 +864,7 @@ function CreateWheelDialog({
           maxClaimsPerConsumer: 1,
           guestSpinAllowed: true,
           claimWindowHours: 168,
+          pointsBudget: null,
           validFrom: new Date(now).toISOString(),
           validUntil: new Date(now + 30 * 86_400_000).toISOString(),
         },
