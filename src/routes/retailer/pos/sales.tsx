@@ -5,6 +5,7 @@ import { Receipt } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatPaise } from '@/lib/status';
 import { usePermission } from '@/lib/use-permission';
+import { istDateOfPick, istDayBounds } from '@/lib/ist';
 import type { PosSaleListRow } from '@/lib/pos-types';
 import { Page, PageHeader } from '@/components/ui/page';
 import { Input } from '@/components/ui/input';
@@ -19,9 +20,10 @@ export default function PosSales() {
   const [q, setQ] = useState('');
   const [range, setRange] = useState<DateRangeValue>({ from: null, to: null });
 
-  // `to` covers the whole day — push the end to 23:59:59 unless the picker already set a time.
-  const fromIso = range.from ? range.from.toISOString() : '';
-  const toIso = range.to ? endOfDay(range.to).toISOString() : '';
+  // The picker holds calendar days; the shop's day is the IST day, so the window is that day's IST bounds (not the
+  // browser's own midnight), and `to` covers its whole day.
+  const fromIso = range.from ? istDayBounds(istDateOfPick(range.from)).from : '';
+  const toIso = range.to ? istDayBounds(istDateOfPick(range.to)).to : '';
 
   const params = new URLSearchParams();
   if (q) params.set('q', q);
@@ -97,10 +99,4 @@ export default function PosSales() {
       )}
     </Page>
   );
-}
-
-function endOfDay(d: Date): Date {
-  const out = new Date(d);
-  out.setHours(23, 59, 59, 999);
-  return out;
 }

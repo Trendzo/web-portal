@@ -7,7 +7,8 @@ import { api, ApiError } from '@/lib/api';
 import { formatPaise } from '@/lib/status';
 import { usePermission } from '@/lib/use-permission';
 import { printInvoiceA4, printReceipt80mm, downloadSalePdf } from '@/lib/pos-print';
-import type { PosSaleDetail, PosLookupResult, PosLookupRow, PosQuote, TenderMethod } from '@/lib/pos-types';
+import type { PosSaleDetail, PosLookupResult, PosLookupRow, PosQuote, PosReturnQuote, TenderMethod } from '@/lib/pos-types';
+import { forgetIdemKey, idemKeyFor } from '@/lib/pos-idem';
 import { Page, PageHeader } from '@/components/ui/page';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -224,25 +225,35 @@ function ReturnDialog({ sale, onClose }: { sale: PosSaleDetail; onClose: () => v
   // Default the refund to the method the customer originally paid with.
   const [method, setMethod] = useState<TenderMethod>(() => originalTender(sale));
 
-  const refundPaise = sale.items.reduce((s, it) => {
-    const q = qtys[it.id] ?? 0;
-    return s + Math.round((it.netLinePaise * q) / it.qty);
-  }, 0);
+  const lines = useMemo(
+    () =>
+      sale.items
+        .filter((it) => (qtys[it.id] ?? 0) > 0)
+        .map((it) => ({ originalSaleItemId: it.id, qty: qtys[it.id] as number, restock: true })),
+    [qtys, sale.items],
+  );
+  // The server prices the refund (a share of what was paid for the line, the last unit taking the remainder, less
+  // what earlier returns already gave back): the till shows that figure and never computes its own.
+  const { data: refundQuote, isFetching: quoting, error: quoteError } = useQuery({
+    queryKey: ['retailer', 'pos', 'return-quote', sale.id, lines],
+    queryFn: () =>
+      api<PosReturnQuote>(`/retailer/pos/sales/${sale.id}/returns/quote`, { method: 'POST', body: { lines } }),
+    enabled: lines.length > 0,
+    retry: false,
+  });
+  const refundPaise = lines.length > 0 ? (refundQuote?.refundPaise ?? 0) : 0;
 
   const submit = useMutation({
-    mutationFn: () =>
-      api(`/retailer/pos/sales/${sale.id}/returns`, {
+    mutationFn: () => {
+      const request = { reason, lines, refundTenders: [{ method, amountPaise: refundPaise }] };
+      // The key follows the request, so a retry of this exact return replays it instead of refunding twice.
+      return api(`/retailer/pos/sales/${sale.id}/returns`, {
         method: 'POST',
-        body: {
-          idempotencyKey: `posret-${sale.id}-${crypto.randomUUID()}`,
-          reason,
-          lines: sale.items
-            .filter((it) => (qtys[it.id] ?? 0) > 0)
-            .map((it) => ({ originalSaleItemId: it.id, qty: qtys[it.id], restock: true })),
-          refundTenders: [{ method, amountPaise: refundPaise }],
-        },
-      }),
+        body: { idempotencyKey: idemKeyFor(`posret-${sale.id}`, request), ...request },
+      });
+    },
     onSuccess: () => {
+      forgetIdemKey(`posret-${sale.id}`);
       toast.success('Return processed');
       onClose();
       qc.invalidateQueries({ queryKey: ['retailer', 'pos'] });
@@ -274,6 +285,11 @@ function ReturnDialog({ sale, onClose }: { sale: PosSaleDetail; onClose: () => v
               />
             </div>
           ))}
+          {quoteError && (
+            <p className="text-[12px] text-danger">
+              {quoteError instanceof ApiError ? quoteError.message : 'Could not price this return'}
+            </p>
+          )}
           <Input placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
           <div>
             <div className="mb-1 text-[11px] uppercase text-ink-4">Refund to</div>
@@ -283,7 +299,7 @@ function ReturnDialog({ sale, onClose }: { sale: PosSaleDetail; onClose: () => v
         <DialogFooter>
           <span className="mr-auto text-[13px] font-medium">Refund: {formatPaise(refundPaise)}</span>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button variant="accent" disabled={refundPaise <= 0 || !reason} loading={submit.isPending} onClick={() => submit.mutate()}>
+          <Button variant="accent" disabled={refundPaise <= 0 || !reason || quoting} loading={submit.isPending} onClick={() => submit.mutate()}>
             Refund {method.toUpperCase()}
           </Button>
         </DialogFooter>
@@ -315,10 +331,22 @@ function ExchangeDialog({
   const [collectMethod, setCollectMethod] = useState<TenderMethod>('cash');
   const [refundMethod, setRefundMethod] = useState<TenderMethod>(() => originalTender(sale));
 
-  const returnValue = useMemo(
-    () => sale.items.reduce((s, it) => s + Math.round((it.netLinePaise * (qtys[it.id] ?? 0)) / it.qty), 0),
+  const returnLines = useMemo(
+    () =>
+      sale.items
+        .filter((it) => (qtys[it.id] ?? 0) > 0)
+        .map((it) => ({ originalSaleItemId: it.id, qty: qtys[it.id] as number, restock: true })),
     [qtys, sale.items],
   );
+  // What the handed-back lines are worth, priced by the server (same figure the exchange will settle against).
+  const { data: returnQuote, isFetching: quotingReturn } = useQuery({
+    queryKey: ['retailer', 'pos', 'return-quote', sale.id, returnLines],
+    queryFn: () =>
+      api<PosReturnQuote>(`/retailer/pos/sales/${sale.id}/returns/quote`, { method: 'POST', body: { lines: returnLines } }),
+    enabled: returnLines.length > 0,
+    retry: false,
+  });
+  const returnValue = returnLines.length > 0 ? (returnQuote?.refundPaise ?? 0) : 0;
   const newLines = useMemo(
     () => newItems.filter((n) => n.qty > 0).map((n) => ({ variantId: n.row.variantId, qty: n.qty })),
     [newItems],
@@ -358,19 +386,16 @@ function ExchangeDialog({
 
   const submit = useMutation({
     mutationFn: () => {
-      const body: Record<string, unknown> = {
-        idempotencyKey: `posexc-${sale.id}-${crypto.randomUUID()}`,
-        reason,
-        returnLines: sale.items
-          .filter((it) => (qtys[it.id] ?? 0) > 0)
-          .map((it) => ({ originalSaleItemId: it.id, qty: qtys[it.id], restock: true })),
-        newLines,
-      };
-      if (net > 0) body.collectTenders = [{ method: collectMethod, amountPaise: net }];
-      else if (net < 0) body.refundTenders = [{ method: refundMethod, amountPaise: -net }];
-      return api<{ exchangeSaleId: string }>(`/retailer/pos/sales/${sale.id}/exchange`, { method: 'POST', body });
+      const request: Record<string, unknown> = { reason, returnLines, newLines };
+      if (net > 0) request.collectTenders = [{ method: collectMethod, amountPaise: net }];
+      else if (net < 0) request.refundTenders = [{ method: refundMethod, amountPaise: -net }];
+      return api<{ exchangeSaleId: string }>(`/retailer/pos/sales/${sale.id}/exchange`, {
+        method: 'POST',
+        body: { idempotencyKey: idemKeyFor(`posexc-${sale.id}`, request), ...request },
+      });
     },
     onSuccess: (res) => {
+      forgetIdemKey(`posexc-${sale.id}`);
       toast.success('Exchange processed');
       qc.invalidateQueries({ queryKey: ['retailer', 'pos'] });
       qc.invalidateQueries({ queryKey: ['retailer', 'inventory'] });
@@ -380,7 +405,7 @@ function ExchangeDialog({
   });
 
   const canSubmit =
-    Boolean(reason) && returnValue > 0 && newLines.length > 0 && !quoting && Boolean(quote);
+    Boolean(reason) && returnValue > 0 && newLines.length > 0 && !quoting && !quotingReturn && Boolean(quote);
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
