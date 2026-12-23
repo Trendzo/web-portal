@@ -32,11 +32,12 @@ type Line = {
   cost: string;
   discount: string;
   rate: string;
+  cess: string;
   noItc: boolean;
 };
 
 const blank = (over: Partial<Line>): Line => ({
-  key: newKey(), variantId: null, expenseCategory: null, description: '', hsn: '', qty: '1', cost: '', discount: '', rate: '0', noItc: false, ...over,
+  key: newKey(), variantId: null, expenseCategory: null, description: '', hsn: '', qty: '1', cost: '', discount: '', rate: '0', cess: '', noItc: false, ...over,
 });
 
 const toBody = (l: Line) => ({
@@ -48,10 +49,11 @@ const toBody = (l: Line) => ({
   unitCostPaise: toPaise(l.cost),
   discountPaise: toPaise(l.discount || '0'),
   rateBp: Math.round(Number(l.rate) * 100),
+  cessPaise: toPaise(l.cess || '0'),
   itcStatus: l.noItc ? 'ineligible' : 'eligible',
 });
 const valid = (l: Line) =>
-  Boolean(l.description.trim()) && Number.isInteger(Number(l.qty)) && Number(l.qty) > 0 && toPaise(l.cost) !== null && toPaise(l.discount || '0') !== null;
+  Boolean(l.description.trim()) && Number.isInteger(Number(l.qty)) && Number(l.qty) > 0 && toPaise(l.cost) !== null && toPaise(l.discount || '0') !== null && toPaise(l.cess || '0') !== null;
 
 type Found = { id: string; listingName: string; attributesLabel: string; sku: string | null; pricePaise: number };
 
@@ -86,6 +88,7 @@ function Editor({ bill }: { bill: BillDetail | null }) {
   const [supplierId, setSupplierId] = useState(bill?.supplierId ?? '');
   const [number, setNumber] = useState(bill?.supplierBillNo ?? '');
   const [date, setDate] = useState(bill?.billDate ?? istToday());
+  const [note, setNote] = useState(bill?.note ?? '');
   const [reverseCharge, setReverseCharge] = useState(bill?.reverseCharge ?? false);
   const [printed, setPrinted] = useState(bill && bill.roundOffPaise !== 0 ? toRupees(bill.totalPaise) : '');
   const [attachmentId, setAttachmentId] = useState(bill?.attachmentId ?? null);
@@ -93,7 +96,7 @@ function Editor({ bill }: { bill: BillDetail | null }) {
     (bill?.lines ?? []).map((l) => blank({
       variantId: l.variantId, expenseCategory: l.expenseCategory, description: l.description, hsn: l.hsn ?? '',
       qty: String(l.qty), cost: toRupees(l.unitCostPaise), discount: l.discountPaise ? toRupees(l.discountPaise) : '',
-      rate: String(l.rateBp / 100), noItc: l.itcStatus === 'ineligible',
+      rate: String(l.rateBp / 100), cess: l.cessPaise ? toRupees(l.cessPaise) : '', noItc: l.itcStatus === 'ineligible',
     })),
   );
   const suppliers = useQuery({ queryKey: ['retailer', 'finance', 'suppliers'], queryFn: () => api<Supplier[]>('/retailer/finance/suppliers') });
@@ -102,7 +105,7 @@ function Editor({ bill }: { bill: BillDetail | null }) {
 
   async function store(): Promise<string> {
     const body = {
-      supplierId: supplierId || null, supplierBillNo: number.trim() || null, billDate: date || null, reverseCharge, attachmentId,
+      supplierId: supplierId || null, supplierBillNo: number.trim() || null, billDate: date || null, reverseCharge, attachmentId, note: note.trim() || null,
       ...(printed && { statedTotalPaise: toPaise(printed) }), lines: lines.map(toBody),
     };
     const saved = bill
@@ -156,6 +159,7 @@ function Editor({ bill }: { bill: BillDetail | null }) {
           <Field label="Their bill number"><Input value={number} onChange={(e) => setNumber(e.target.value)} /></Field>
           <Field label="Bill date"><Input type="date" value={date} max={istToday()} onChange={(e) => setDate(e.target.value)} /></Field>
           <Field label="Total printed on the bill (₹, if it rounds)"><Input inputMode="decimal" value={printed} onChange={(e) => setPrinted(e.target.value)} /></Field>
+          <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           <Field label="Bill photo or PDF">
             <input type="file" accept="image/*,application/pdf" onChange={(e) => e.target.files?.[0] && void attach(e.target.files[0])} className="text-[13px]" />
             {attachmentId && <button type="button" className="ml-2 text-[12px] underline" onClick={() => void openAttachment(attachmentId)}>View</button>}
@@ -187,10 +191,11 @@ function Editor({ bill }: { bill: BillDetail | null }) {
               <Field label="Discount ₹" className="sm:col-span-1"><Input inputMode="decimal" value={l.discount} onChange={(e) => edit(l.key, { discount: e.target.value })} /></Field>
               <Field label="GST %" className="sm:col-span-1">
                 <Choice value={l.rate} onChange={(e) => edit(l.key, { rate: e.target.value })}>
-                  {['0', '5', '12', '18', '28', '40'].map((r) => <option key={r} value={r}>{r}</option>)}
+                  {['0', '0.25', '3', '5', '12', '18', '28', '40'].map((r) => <option key={r} value={r}>{r}</option>)}
                 </Choice>
               </Field>
-              <div className="flex items-end justify-between gap-2 sm:col-span-12">
+              <Field label="Cess ₹" className="sm:col-span-2"><Input inputMode="decimal" value={l.cess} onChange={(e) => edit(l.key, { cess: e.target.value })} /></Field>
+              <div className="flex items-end justify-between gap-2 sm:col-span-10">
                 <label className="flex items-center gap-2 text-[12px] text-ink-3">
                   <input type="checkbox" checked={l.noItc} onChange={(e) => edit(l.key, { noItc: e.target.checked })} />
                   Input credit not allowed

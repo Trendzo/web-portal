@@ -34,6 +34,7 @@ export type BillLine = {
   discountPaise: number;
   taxablePaise: number;
   rateBp: number;
+  cessPaise: number;
   itcStatus: 'eligible' | 'ineligible' | 'deferred';
 };
 export type Bill = {
