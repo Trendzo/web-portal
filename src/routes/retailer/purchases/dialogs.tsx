@@ -110,9 +110,11 @@ export function PaymentDialog({ supplier, direction, onClose }: { supplier: Supp
     queryKey: ['retailer', 'finance', 'bills', 'supplier', supplier.id],
     queryFn: () => api<Bill[]>(`/retailer/finance/purchase-bills?supplierId=${supplier.id}&status=posted&limit=200`),
   });
-  const unpaid = (bills.data ?? []).filter((b) => b.outstandingPaise > 0).sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''));
+  const unpaid = (bills.data ?? []).filter((b) => b.outstandingPaise > 0).sort((a, b) =>
+    `${a.dueDate ?? a.billDate}${a.billDate}`.localeCompare(`${b.dueDate ?? b.billDate}${b.billDate}`),
+  );
 
-  /** Oldest due first, until the money runs out. */
+  /** A preview of what the server will do: oldest due first, until the money runs out. */
   let left = paise ?? 0;
   const allocations = direction === 'out' ? unpaid.flatMap((b) => {
     const share = Math.min(left, b.outstandingPaise);
@@ -127,7 +129,6 @@ export function PaymentDialog({ supplier, direction, onClose }: { supplier: Supp
         body: {
           clientKey: key, supplierId: supplier.id, direction, amountPaise: paise, method, paidDate: date,
           fromDrawer: method === 'cash' && fromDrawer, reference: reference.trim() || null,
-          ...(direction === 'out' && { allocations: allocations.map(({ billId, amountPaise }) => ({ billId, amountPaise })) }),
         },
       }),
     onSuccess: () => {
@@ -157,7 +158,7 @@ export function PaymentDialog({ supplier, direction, onClose }: { supplier: Supp
             </label>
           )}
         </div>
-        {direction === 'out' && !!paise && (
+        {direction === 'out' && !!paise && bills.data && (
           <div className="mt-2 text-[12.5px] text-ink-3">
             {allocations.map((a) => <div key={a.billId}>Bill {a.label}: {formatPaise(a.amountPaise)}</div>)}
             {left > 0 && <div>Kept as an advance: ₹{toRupees(left)}</div>}
@@ -165,7 +166,7 @@ export function PaymentDialog({ supplier, direction, onClose }: { supplier: Supp
         )}
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="accent" size="sm" disabled={!paise || bills.isLoading || save.isPending} onClick={() => save.mutate()}>Save</Button>
+          <Button variant="accent" size="sm" disabled={!paise || save.isPending} onClick={() => save.mutate()}>Save</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

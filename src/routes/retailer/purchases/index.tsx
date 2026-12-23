@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { errorText, toPaise, type Bill, type Payable, type Payment, type Supplier } from '@/lib/finance';
+import { istToday } from '@/lib/ist';
 import { formatPaise } from '@/lib/status';
 import { usePermission } from '@/lib/use-permission';
 import { Badge } from '@/components/ui/badge';
@@ -77,6 +78,14 @@ export function SupplierDialog({ supplier, onClose }: { supplier?: Supplier; onC
     },
     onError: (e) => toast.error(errorText(e, 'Could not save the supplier')),
   });
+  const archive = useMutation({
+    mutationFn: (archived: boolean) => api(`/retailer/finance/suppliers/${supplier!.id}`, { method: 'PATCH', body: { archived } }),
+    onSuccess: () => {
+      refresh();
+      onClose();
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not change the supplier')),
+  });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -89,11 +98,40 @@ export function SupplierDialog({ supplier, onClose }: { supplier?: Supplier; onC
           <Field label="Already owed to them (₹)"><Input inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} /></Field>
         </div>
         <DialogFooter>
+          {supplier && (
+            <Button variant="outline" size="sm" disabled={archive.isPending} onClick={() => archive.mutate(!supplier.archivedAt)}>
+              {supplier.archivedAt ? 'Restore' : 'Archive'}
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
           <Button variant="accent" size="sm" disabled={!name.trim() || openingPaise === null || save.isPending} onClick={() => save.mutate()}>Save</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** This month's spend by category, returns and voids already taken off. */
+function ExpenseSummary() {
+  const to = istToday();
+  const { data } = useQuery({
+    queryKey: ['retailer', 'finance', 'expense-summary', to],
+    queryFn: () =>
+      api<{ category: string; taxablePaise: number; taxPaise: number }[]>(`/retailer/finance/expenses/summary?from=${to.slice(0, 8)}01&to=${to}`),
+  });
+  if (!data?.length) return null;
+  return (
+    <Card className="mb-3">
+      <CardContent className="p-4 text-[13px]">
+        <div className="mb-1 font-semibold text-ink">This month, {formatPaise(data.reduce((n, r) => n + r.taxablePaise + r.taxPaise, 0))}</div>
+        {data.map((r) => (
+          <div key={r.category} className="flex justify-between">
+            <span className="text-ink-3">{r.category}</span>
+            <span className="tabular-nums">{formatPaise(r.taxablePaise + r.taxPaise)}</span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -127,12 +165,21 @@ function SupplierList() {
   );
 }
 
-function PaymentList() {
+export function PaymentList({ supplierId }: { supplierId?: string }) {
+  const refresh = useRefreshBooks();
   const canManage = usePermission('purchases.manage');
   const [voiding, setVoiding] = useState<string | null>(null);
   const { data, isLoading } = useQuery({
-    queryKey: ['retailer', 'finance', 'payments'],
-    queryFn: () => api<Payment[]>('/retailer/finance/payments?limit=200'),
+    queryKey: ['retailer', 'finance', 'payments', supplierId],
+    queryFn: () => api<Payment[]>(`/retailer/finance/payments?limit=200${supplierId ? `&supplierId=${supplierId}` : ''}`),
+  });
+  const apply = useMutation({
+    mutationFn: (id: string) => api(`/retailer/finance/payments/${id}/allocations`, { method: 'PUT', body: {} }),
+    onSuccess: () => {
+      toast.success('Applied to the oldest unpaid bills');
+      refresh();
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not apply it')),
   });
   if (isLoading) return <Skeleton className="h-32" />;
   if (!data?.length) return <Empty kicker="None" title="No payments yet." />;
@@ -146,6 +193,10 @@ function PaymentList() {
               {p.direction === 'in' ? 'Refund received' : p.expenseBillId ? 'Expense paid' : 'Supplier paid'} · {p.method}
               {p.fromDrawer ? ' (drawer)' : ''} {p.reference ?? ''}
             </span>
+            {p.unallocatedPaise > 0 && <span className="text-ink-3 tabular-nums">{formatPaise(p.unallocatedPaise)} not on a bill</span>}
+            {canManage && p.unallocatedPaise > 0 && (
+              <Button variant="outline" size="sm" disabled={apply.isPending} onClick={() => apply.mutate(p.id)}>Apply to bills</Button>
+            )}
             {p.voidedAt ? <Badge tone="neutral">voided</Badge> : canManage && (p.supplierId || !p.expenseBillId) && (
               <Button variant="outline" size="sm" onClick={() => setVoiding(p.id)}>Void</Button>
             )}
@@ -187,7 +238,7 @@ export default function RetailerPurchases() {
           <TabsTrigger value="payments">Payments</TabsTrigger>
         </TabsList>
         <TabsContent value="bills"><BillList type="goods" /></TabsContent>
-        <TabsContent value="expenses"><BillList type="expense" /></TabsContent>
+        <TabsContent value="expenses"><ExpenseSummary /><BillList type="expense" /></TabsContent>
         <TabsContent value="suppliers"><SupplierList /></TabsContent>
         <TabsContent value="payments"><PaymentList /></TabsContent>
       </Tabs>

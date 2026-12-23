@@ -11,7 +11,7 @@ import { Empty } from '@/components/ui/empty';
 import { Page, PageHeader } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PaymentDialog } from './dialogs';
-import { SupplierDialog } from './index';
+import { PaymentList, SupplierDialog } from './index';
 
 const KIND = { opening: 'Opening balance', bill: 'Bill', return: 'Return', payment: 'Payment', refund: 'Refund received' };
 
@@ -62,6 +62,8 @@ export default function RetailerSupplier() {
           </CardContent>
         </Card>
       )}
+      <h2 className="mb-2 mt-6 text-[14px] font-semibold text-ink">Payments</h2>
+      <PaymentList supplierId={supplier.id} />
       {dialog === 'edit' && <SupplierDialog supplier={supplier} onClose={() => setDialog(null)} />}
       {(dialog === 'out' || dialog === 'in') && <PaymentDialog supplier={supplier} direction={dialog} onClose={() => setDialog(null)} />}
     </Page>

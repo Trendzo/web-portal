@@ -33,7 +33,7 @@ export type BillLine = {
   unitCostPaise: number;
   discountPaise: number;
   taxablePaise: number;
-  rateBp: number;
+  rateBp: number | null;
   cessPaise: number;
   itcStatus: 'eligible' | 'ineligible' | 'deferred';
 };
@@ -74,6 +74,7 @@ export type Payment = {
   paidDate: string;
   expenseBillId: string | null;
   voidedAt: string | null;
+  unallocatedPaise: number;
 };
 
 export type Payable = {
