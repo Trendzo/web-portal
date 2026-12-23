@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Minus, Plus, ScanLine, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError, BASE } from '@/lib/api';
-import { getToken } from '@/lib/auth';
+import { getToken, useAuth } from '@/lib/auth';
 import { formatPaise } from '@/lib/status';
 import { usePosCart } from '@/lib/pos-cart-store';
+import { forgetIdemKey, idemKeyFor } from '@/lib/pos-idem';
 import { printReceipt80mm } from '@/lib/pos-print';
 import type { DiscountMode, PosLookupResult, PosLookupRow, PosQuote, PosSaleDetail, PosSaleResult, Tender, TenderMethod } from '@/lib/pos-types';
 import { Button } from '@/components/ui/button';
@@ -37,6 +38,10 @@ function getDeviceCode(): string {
 
 export default function PosRegister() {
   const cart = usePosCart();
+  const accountId = useAuth((s) => s.activeId);
+  useEffect(() => {
+    if (accountId) usePosCart.getState().claimFor(accountId);
+  }, [accountId]);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const scanRef = useRef<HTMLInputElement>(null);
@@ -45,12 +50,6 @@ export default function PosRegister() {
   const [result, setResult] = useState<PosSaleResult | null>(null);
   const [scannerLinked, setScannerLinked] = useState(false);
   const registerLabel = useMemo(getDeviceCode, []);
-
-  // Stable idempotency key per bill — regenerated on reset via billNonce.
-  const idempotencyKey = useMemo(
-    () => `possale-${cart.billNonce}-${crypto.randomUUID()}`,
-    [cart.billNonce],
-  );
 
   // ── Server-authoritative quote ──
   const quoteBody = useMemo(
@@ -127,9 +126,11 @@ export default function PosRegister() {
   const remaining = payable - tenderedTotal;
 
   function addTender(full: boolean) {
-    const amt = full ? remaining : Math.min(remaining, Math.round(Number(cashGiven || '0') * 100));
+    const given = Math.round(Number(cashGiven || '0') * 100);
+    // A tender is a positive amount of the payable; cash may be handed over in excess (the change is given back).
+    const amt = full ? remaining : Math.min(remaining, given);
     if (amt <= 0) return;
-    const tendered = tenderMethod === 'cash' && cashGiven ? Math.round(Number(cashGiven) * 100) : amt;
+    const tendered = tenderMethod === 'cash' && cashGiven ? Math.max(given, amt) : amt;
     setTenders((prev) => [...prev, { method: tenderMethod, amountPaise: amt, tenderedPaise: tendered }]);
     setCashGiven('');
   }
@@ -151,20 +152,23 @@ export default function PosRegister() {
 
   // ── Mutations ──
   const complete = useMutation({
-    mutationFn: () =>
-      api<PosSaleResult>('/retailer/pos/sales', {
+    mutationFn: () => {
+      const request = {
+        ...(cart.heldSaleId && { holdSaleId: cart.heldSaleId }),
+        customer: cart.customer,
+        pricingMode: cart.pricingMode,
+        billDiscountPaise: cart.billDiscountPaise,
+        lines: quoteBody.lines,
+        tenders,
+      };
+      // The key follows the request: a retry of this exact sale replays it, an edited bill is a new request.
+      return api<PosSaleResult>('/retailer/pos/sales', {
         method: 'POST',
-        body: {
-          idempotencyKey,
-          ...(cart.heldSaleId && { holdSaleId: cart.heldSaleId }),
-          customer: cart.customer,
-          pricingMode: cart.pricingMode,
-          billDiscountPaise: cart.billDiscountPaise,
-          lines: quoteBody.lines,
-          tenders,
-        },
-      }),
+        body: { idempotencyKey: idemKeyFor('possale', request), ...request },
+      });
+    },
     onSuccess: (res) => {
+      forgetIdemKey('possale');
       setResult(res);
       setTenders([]);
       // Print the receipt on sell (skip idempotent replays so a retry never double-prints).
@@ -184,18 +188,20 @@ export default function PosRegister() {
   });
 
   const hold = useMutation({
-    mutationFn: () =>
-      api<{ saleId: string }>('/retailer/pos/sales/hold', {
+    mutationFn: () => {
+      const request = {
+        customer: cart.customer,
+        pricingMode: cart.pricingMode,
+        billDiscountPaise: cart.billDiscountPaise,
+        lines: quoteBody.lines,
+      };
+      return api<{ saleId: string }>('/retailer/pos/sales/hold', {
         method: 'POST',
-        body: {
-          idempotencyKey,
-          customer: cart.customer,
-          pricingMode: cart.pricingMode,
-          billDiscountPaise: cart.billDiscountPaise,
-          lines: quoteBody.lines,
-        },
-      }),
+        body: { idempotencyKey: idemKeyFor('poshold', request), ...request },
+      });
+    },
     onSuccess: () => {
+      forgetIdemKey('poshold');
       toast.success('Bill held');
       cart.reset();
       setTenders([]);
@@ -233,33 +239,60 @@ export default function PosRegister() {
   // an Authorization header, so the bearer token rides as a query param (auth is localStorage,
   // not an httpOnly cookie). Read the store via getState() to keep the effect closure stable.
   useEffect(() => {
-    const token = getToken();
-    if (!token) return;
+    if (!getToken()) return;
     // Per-connection id (unique per tab); the device code is the shared label.
     const connId = crypto.randomUUID();
-    const url =
-      `${BASE}/retailer/pos/scan/stream` +
-      `?token=${encodeURIComponent(token)}` +
-      `&registerId=${encodeURIComponent(connId)}` +
-      `&label=${encodeURIComponent(registerLabel)}`;
-    const es = new EventSource(url);
-    es.addEventListener('ready', () => setScannerLinked(true));
-    es.onmessage = (e) => {
+    let es: EventSource | null = null;
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+
+    // The stream opens with a 60-second ticket, fetched with the normal Authorization header, so the long-lived
+    // access token never appears in a URL. A ticket is spent on connect, so each (re)connect asks for a fresh one.
+    async function connect() {
       try {
-        const row = JSON.parse(e.data) as PosLookupRow;
-        usePosCart.getState().addRow(row);
-        setScannerLinked(true);
-        toast.success(`Scanned · ${row.name}`);
+        const { ticket } = await api<{ ticket: string }>('/retailer/pos/scan/stream-ticket', { method: 'POST', body: {} });
+        if (closed) return;
+        es = new EventSource(
+          `${BASE}/retailer/pos/scan/stream` +
+            `?ticket=${encodeURIComponent(ticket)}` +
+            `&registerId=${encodeURIComponent(connId)}` +
+            `&label=${encodeURIComponent(registerLabel)}`,
+        );
+        es.addEventListener('ready', () => setScannerLinked(true));
+        es.onmessage = (e) => {
+          try {
+            const row = JSON.parse(e.data) as PosLookupRow;
+            usePosCart.getState().addRow(row);
+            setScannerLinked(true);
+            toast.success(`Scanned · ${row.name}`);
+          } catch {
+            /* ignore malformed frame */
+          }
+        };
+        es.onerror = () => {
+          // The browser would reconnect with the same, by now expired, ticket: close and start over with a new one.
+          setScannerLinked(false);
+          es?.close();
+          if (!closed) retry = setTimeout(connect, 5000);
+        };
       } catch {
-        /* ignore malformed frame */
+        setScannerLinked(false);
+        if (!closed) retry = setTimeout(connect, 15000);
       }
+    }
+    void connect();
+    return () => {
+      closed = true;
+      clearTimeout(retry);
+      es?.close();
     };
-    es.onerror = () => setScannerLinked(false); // browser auto-reconnects
-    return () => es.close();
   }, [registerLabel]);
 
   const offline = typeof navigator !== 'undefined' && !navigator.onLine;
-  const canComplete = !offline && cart.lines.length > 0 && payable > 0 && remaining === 0 && tenders.length > 0;
+  // A registered buyer's tax invoice carries their address; the server refuses the sale without it.
+  const buyerIncomplete = Boolean(cart.customer.gstin?.trim()) && !cart.customer.address?.trim();
+  const canComplete =
+    !offline && !buyerIncomplete && cart.lines.length > 0 && payable > 0 && remaining === 0 && tenders.length > 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 p-4">
@@ -581,7 +614,7 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-type PosCustomerRow = { name: string | null; phone: string | null; gstin: string | null };
+type PosCustomerRow = { name: string | null; phone: string | null; gstin: string | null; address?: string | null };
 
 function CustomerCard() {
   const cart = usePosCart();
@@ -622,6 +655,7 @@ function CustomerCard() {
         }
         if (match.gstin && !cur.gstin?.trim()) {
           next.gstin = match.gstin;
+          if (match.address && !cur.address?.trim()) next.address = match.address;
           setB2b(true);
           changed = true;
         }
@@ -663,11 +697,20 @@ function CustomerCard() {
             B2B — add GSTIN to invoice
           </label>
           {b2b && (
-            <Input
-              placeholder="Customer GSTIN"
-              value={cart.customer.gstin ?? ''}
-              onChange={(e) => cart.setCustomer({ ...cart.customer, gstin: e.target.value.toUpperCase() })}
-            />
+            <>
+              <Input
+                placeholder="Customer GSTIN"
+                maxLength={15}
+                value={cart.customer.gstin ?? ''}
+                onChange={(e) => cart.setCustomer({ ...cart.customer, gstin: e.target.value.trim().toUpperCase() })}
+              />
+              {/* A B2B tax invoice carries the buyer's address, so the till asks for it with the GSTIN. */}
+              <Input
+                placeholder="Customer address (required with GSTIN)"
+                value={cart.customer.address ?? ''}
+                onChange={(e) => cart.setCustomer({ ...cart.customer, address: e.target.value })}
+              />
+            </>
           )}
         </div>
       )}

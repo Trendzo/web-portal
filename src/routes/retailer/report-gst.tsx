@@ -75,7 +75,13 @@ function withQuery(path: string, params: Record<string, string>) {
   return `${path}${Object.keys(params).length ? `?${new URLSearchParams(params).toString()}` : ''}`;
 }
 
-/** GSTR-1 / GSTR-3B liability summary — per-slab tax, B2B/B2C split, credit notes. */
+/** The Indian calendar month (YYYY-MM) a date falls in; with no date, the current month. */
+function istMonthOf(d: Date | null): string {
+  const ist = new Date((d ?? new Date()).getTime() + 5.5 * 3_600_000);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Liability summary: per-slab tax net of credit notes, B2B/B2C split, credit notes. */
 export function GstSummaryPanel() {
   const scope = useStoreScope();
   const [range, setRange] = useState<DateRangeValue>({ from: null, to: null });
@@ -90,6 +96,9 @@ export function GstSummaryPanel() {
   });
   const meta = unwrapMeta(data);
   const exportCsv = useServerCsv('gst_summary', path, params);
+  // The return itself is one whole Indian month, taken from the start of the chosen range.
+  const gstr1Period = istMonthOf(range.from);
+  const exportGstr1 = useServerCsv(`gstr1_${gstr1Period}`, `${scope.basePath}/gst/gstr1.csv`, { period: gstr1Period });
 
   return (
     <div className="space-y-4">
@@ -106,6 +115,11 @@ export function GstSummaryPanel() {
           <Button variant="outline" size="sm" iconLeft={<Download className="size-3.5" />} onClick={() => exportCsv()}>
             CSV
           </Button>
+          {scope.scope === 'retailer' && (
+            <Button variant="outline" size="sm" iconLeft={<Download className="size-3.5" />} onClick={() => exportGstr1()}>
+              {`GSTR-1 ${gstr1Period}`}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -330,7 +344,7 @@ export default function ReportGstSummary() {
       <PageHeader
         kicker="Analytics · GST"
         title="GST summary"
-        description="Counter-sale output GST by rate slab, with B2B/B2C split — the figures for GSTR-1 / GSTR-3B."
+        description="Output GST by rate slab, net of credit notes, with B2B/B2C split. Use the GSTR-1 button for the month's full return."
       />
       <GstSummaryPanel />
     </Page>

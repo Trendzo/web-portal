@@ -137,7 +137,7 @@ const TABS: TopTab[] = [
       {
         key: 'summary',
         label: 'Tax summary',
-        blurb: 'Output GST by rate slab with B2B/B2C split — counter + online, for GSTR-1 / GSTR-3B.',
+        blurb: 'Output GST by rate slab with B2B/B2C split — counter + online, for your GSTR-1.',
         Panel: GstSummaryPanel,
       },
       {

@@ -1,6 +1,6 @@
 // MOCK_DEPENDENCY: §17 Consumer Invoicing
 
-import type { GstReturnFile, InvoiceNumberingConfig, TaxInvoice } from '@/lib/types';
+import type { GstReturnFile, TaxInvoice } from '@/lib/types';
 
 const DAY = 1000 * 60 * 60 * 24;
 const now = () => Date.now();
@@ -26,13 +26,6 @@ export function mockTaxInvoice(id: string): TaxInvoice | undefined {
   return mockTaxInvoices().find((i) => i.id === id);
 }
 
-export function mockInvoiceNumbering(): InvoiceNumberingConfig[] {
-  return [
-    { legalEntityId: 'le_aurora_llp', legalEntityName: 'Aurora Boutique LLP', prefix: 'AUR', pattern: '{prefix}/{YYYY}/{MM}/{seq:04d}', nextSequence: 412, resetCycle: 'fiscal_year' },
-    { legalEntityId: 'le_saffron_pvtltd', legalEntityName: 'Saffron Studio Pvt Ltd', prefix: 'SAF', pattern: '{prefix}-{YYYY}{MM}-{seq:05d}', nextSequence: 188, resetCycle: 'monthly' },
-  ];
-}
-
 export function mockGstReturns(): GstReturnFile[] {
   return [0, 1, 2].map((i) => {
     const d = new Date();
@@ -40,7 +33,6 @@ export function mockGstReturns(): GstReturnFile[] {
     const period = d.toISOString().slice(0, 7);
     return [
       { id: `gst_${period}_r1`, period, kind: 'gstr1' as const, generatedAt: i === 0 ? null : new Date(now() - DAY * (i * 30 - 5)).toISOString(), downloadUrl: i === 0 ? null : '#', status: i === 0 ? 'pending' as const : 'ready' as const },
-      { id: `gst_${period}_r3b`, period, kind: 'gstr3b' as const, generatedAt: i === 0 ? null : new Date(now() - DAY * (i * 30 - 4)).toISOString(), downloadUrl: i === 0 ? null : '#', status: i === 0 ? 'pending' as const : 'ready' as const },
       { id: `gst_${period}_tcs`, period, kind: 'tcs_reconciliation' as const, generatedAt: i === 0 ? null : new Date(now() - DAY * (i * 30 - 3)).toISOString(), downloadUrl: i === 0 ? null : '#', status: i === 0 ? 'pending' as const : 'ready' as const },
     ];
   }).flat();

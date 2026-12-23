@@ -12,6 +12,7 @@ import type {
   LoyaltyTransaction,
   WalletTransaction,
 } from '@/lib/types';
+import { approvalBody, ApprovalIdField } from '@/components/admin/approval-id-field';
 import { Page, PageHeader, SectionHeading } from '@/components/ui/page';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -629,7 +630,11 @@ function AdjustDialog({
 }) {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const [approvalId, setApprovalId] = useState('');
   const [error, setError] = useState('');
+  // One key for this dialog: a retry (a double click, a flaky network, a second try after the approval) is
+  // the same adjustment and can never apply twice. The server also binds an approval to this key.
+  const [idempotencyKey] = useState(() => `adj-${crypto.randomUUID()}`);
 
   const submit = useMutation({
     mutationFn: () => {
@@ -637,10 +642,11 @@ function AdjustDialog({
         kind === 'wallet'
           ? `/admin/loyalty/consumers/${consumerId}/wallet/adjust`
           : `/admin/loyalty/consumers/${consumerId}/loyalty/adjust`;
+      const common = { reason: note.trim(), idempotencyKey, ...approvalBody(approvalId) };
       const body =
         kind === 'wallet'
-          ? { amountPaise: Number(amount), note: note.trim() }
-          : { points: Number(amount), note: note.trim() };
+          ? { amountPaise: Number(amount), ...common }
+          : { points: Number(amount), ...common };
       return api(path, { method: 'POST', body });
     },
     onSuccess: () => {
@@ -648,7 +654,15 @@ function AdjustDialog({
       onClose();
       onDone();
     },
-    onError: (e) => setError(e instanceof ApiError ? e.message : 'Failed'),
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === 'approval_required') {
+        const id = (e.details as { approvalId?: string } | undefined)?.approvalId;
+        setError(`This is above the limit one admin can approve. Approval request ${id ?? ''} is open: ask another admin to approve it, then save again.`);
+        if (id) setApprovalId(id);
+        return;
+      }
+      setError(e instanceof ApiError ? e.message : 'Failed');
+    },
   });
 
   return (
@@ -657,7 +671,7 @@ function AdjustDialog({
         <DialogHeader>
           <DialogTitle>Adjust {kind === 'wallet' ? 'wallet' : 'loyalty'} balance</DialogTitle>
           <DialogDescription>
-            Positive credits, negative debits. {kind === 'wallet' ? 'Amount in paise.' : 'Points.'} A note is required.
+            Positive credits, negative debits. {kind === 'wallet' ? 'Amount in paise.' : 'Points.'} A reason is required and is audited.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -672,9 +686,10 @@ function AdjustDialog({
             />
           </div>
           <div>
-            <Label required>Note</Label>
-            <Textarea rows={2} placeholder="Why this adjustment?" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Label required>Reason</Label>
+            <Textarea rows={2} placeholder="Why this adjustment? (at least 5 characters)" value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
+          <ApprovalIdField id="adjust-approval" value={approvalId} onChange={setApprovalId} />
           <FieldError>{error}</FieldError>
         </div>
         <DialogFooter>
@@ -683,7 +698,7 @@ function AdjustDialog({
             variant="ink"
             caps
             loading={submit.isPending}
-            disabled={!amount || !note.trim()}
+            disabled={!amount || Number(amount) === 0 || note.trim().length < 5}
             onClick={() => submit.mutate()}
           >
             Save

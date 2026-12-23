@@ -1492,11 +1492,14 @@ export type FeesConfig = {
   surgeMultiplier: number;
   gstRateBp: number;
   tcsRateBp: number;
+  couponGstMode: 'customer' | 'platform';
+  /** TCS rates scheduled to start in the future. */
+  tcsUpcoming: Array<{ rateBp: number; effectiveFrom: string }>;
   intraStateSplit: { cgstBp: number; sgstBp: number };
   interStateSplit: { igstBp: number };
   delivery: Record<DeliveryMethod, { baseFeePaise: number; perKmFeePaise: number }>;
   platformFeeOverrides: Array<{ retailerId: string; retailerName: string; platformFeeBp: number; reason: string }>;
-  lastChanged: Partial<Record<'base_delivery_fee_table' | 'surge_multiplier' | 'tcs_rate_bp', { at: string; by: string | null }>>;
+  lastChanged: Partial<Record<'base_delivery_fee_table' | 'surge_multiplier' | 'tcs_rate_bp' | 'coupon_gst_mode', { at: string; by: string | null }>>;
 };
 
 export type RetailerFeeView = {
@@ -1568,6 +1571,8 @@ export type WalletPayout = {
   claimWindowEndsAt: string;
   status: WalletPayoutStatus;
   bankAccountMasked: string | null;
+  utr: string | null;
+  failureReason: string | null;
   paidAt: string | null;
 };
 
@@ -1709,19 +1714,10 @@ export type TaxInvoice = {
   createdAt: string;
 };
 
-export type InvoiceNumberingConfig = {
-  legalEntityId: string;
-  legalEntityName: string;
-  prefix: string;
-  pattern: string;
-  nextSequence: number;
-  resetCycle: 'never' | 'fiscal_year' | 'monthly';
-};
-
 export type GstReturnFile = {
   id: string;
   period: string;
-  kind: 'gstr1' | 'gstr3b' | 'tcs_reconciliation';
+  kind: 'gstr1' | 'tcs_reconciliation';
   generatedAt: string | null;
   downloadUrl: string | null;
   status: 'pending' | 'generating' | 'ready' | 'failed';

@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { forgetPosIdemKeys } from './pos-idem';
 import type { CartLine, DiscountMode, PosCustomer, PosLookupRow, PricingMode, Tender } from './pos-types';
 
 /** Line discount in paise, derived from its mode/value and capped at the line's gross. */
@@ -39,7 +41,9 @@ type PosCartState = {
   pricingMode: PricingMode;
   /** Set when the cart was resumed from a parked bill, so completion finalises that row. */
   heldSaleId: string | null;
-  /** Bumped on reset so a fresh idempotency key is generated per bill. */
+  /** The account whose till this bill is on: another account signing in on the same browser starts a clean bill. */
+  ownerId: string | null;
+  /** Bumped on reset: a new bill. */
   billNonce: number;
 
   addRow: (row: PosLookupRow) => void;
@@ -50,6 +54,8 @@ type PosCartState = {
   setBillDiscountValue: (value: number) => void;
   setBillDiscountMode: (mode: DiscountMode) => void;
   setCustomer: (c: PosCustomer) => void;
+  /** Claim the bill for an account; a bill left by a different account is dropped. */
+  claimFor: (accountId: string) => void;
   setTenders: (t: Tender[]) => void;
   setPricingMode: (m: PricingMode) => void;
   loadFromHeld: (
@@ -62,7 +68,9 @@ type PosCartState = {
   isEmpty: () => boolean;
 };
 
-export const usePosCart = create<PosCartState>((set, get) => ({
+// Persisted so a reload (or a crashed tab) mid-sale does not lose the bill; it is cleared by `reset()` when the sale
+// is done or abandoned. The money never queues offline: only the cart survives, the sale itself needs the server.
+export const usePosCart = create<PosCartState>()(persist((set, get) => ({
   lines: [],
   billDiscountPaise: 0,
   billDiscountMode: 'flat',
@@ -71,6 +79,7 @@ export const usePosCart = create<PosCartState>((set, get) => ({
   tenders: [],
   pricingMode: 'tax_inclusive',
   heldSaleId: null,
+  ownerId: null,
   billNonce: 1,
 
   addRow: (row) =>
@@ -148,6 +157,12 @@ export const usePosCart = create<PosCartState>((set, get) => ({
     }),
 
   setCustomer: (customer) => set({ customer }),
+  claimFor: (accountId) => {
+    if (get().ownerId === accountId) return;
+    get().reset();
+    set({ ownerId: accountId });
+    forgetPosIdemKeys();
+  },
   setTenders: (tenders) => set({ tenders }),
   setPricingMode: (pricingMode) => set({ pricingMode }),
 
@@ -177,8 +192,23 @@ export const usePosCart = create<PosCartState>((set, get) => ({
       customer: {},
       tenders: [],
       heldSaleId: null,
+      ownerId: s.ownerId,
       billNonce: s.billNonce + 1,
     })),
 
   isEmpty: () => get().lines.length === 0,
+}), {
+  name: 'pos.cart',
+  version: 1,
+  partialize: (s) => ({
+    lines: s.lines,
+    billDiscountPaise: s.billDiscountPaise,
+    billDiscountMode: s.billDiscountMode,
+    billDiscountValue: s.billDiscountValue,
+    customer: s.customer,
+    pricingMode: s.pricingMode,
+    heldSaleId: s.heldSaleId,
+    ownerId: s.ownerId,
+    billNonce: s.billNonce,
+  }),
 }));

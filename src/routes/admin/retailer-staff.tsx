@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, KeyRound, UserPlus } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
+import { StaffTempPasswordModal } from '@/components/retailer/staff-temp-password-modal';
 import { Page, PageHeader } from '@/components/ui/page';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -285,40 +286,42 @@ function ResetPasswordDialog({
   retailerId: string;
   onClose: () => void;
 }) {
-  const [pwd, setPwd] = useState('');
+  // The server makes the password (random, shown once, audited): an admin never chooses what someone else signs in with.
+  const [shown, setShown] = useState<{ email: string; tempPassword: string } | null>(null);
   const reset = useMutation({
     mutationFn: () =>
-      api(`/admin/retailers/${retailerId}/staff/${target?.id}/reset-password`, {
+      api<{ id: string; tempPassword?: string }>(`/admin/retailers/${retailerId}/staff/${target?.id}/reset-password`, {
         method: 'POST',
-        body: { newPassword: pwd },
+        body: {},
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res.tempPassword && target) setShown({ email: target.email, tempPassword: res.tempPassword });
       toast.success(`Password reset for ${target?.email}`);
-      setPwd('');
       onClose();
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Reset failed'),
   });
 
   return (
-    <Dialog open={Boolean(target)} onOpenChange={(o) => { if (!o) { setPwd(''); onClose(); } }}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Reset password</DialogTitle>
-          <DialogDescription>Force-set a new password for <span className="font-mono">{target?.email}</span>. The staff member will be notified.</DialogDescription>
-        </DialogHeader>
-        <div>
-          <Label htmlFor="newPwd" required>New password</Label>
-          <PasswordInput id="newPwd" value={pwd} onChange={(e) => setPwd(e.target.value)} autoComplete="new-password" />
-          <FieldError>{pwd && pwd.length < 4 ? 'Min 4 chars' : ''}</FieldError>
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => { setPwd(''); onClose(); }}>Cancel</Button>
-          <Button variant="ink" disabled={pwd.length < 4} loading={reset.isPending} onClick={() => reset.mutate()}>
-            Reset
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog open={Boolean(target)} onOpenChange={(o) => { if (!o) onClose(); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reset password</DialogTitle>
+            <DialogDescription>
+              Make a new random password for <span className="font-mono">{target?.email}</span>. It is shown once, so hand it over
+              straight away. The staff member will be notified.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button variant="ink" loading={reset.isPending} onClick={() => reset.mutate()}>
+              Generate password
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <StaffTempPasswordModal info={shown} onClose={() => setShown(null)} />
+    </>
   );
 }

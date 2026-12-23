@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { api, ApiError } from '@/lib/api';
 import { formatPaise } from '@/lib/status';
 import { usePermission } from '@/lib/use-permission';
+import { istToday } from '@/lib/ist';
 import type { PosDaySummary } from '@/lib/pos-types';
 import { Page, PageHeader } from '@/components/ui/page';
 import { Button } from '@/components/ui/button';
@@ -25,9 +26,10 @@ import { chartColor } from '@/components/ui/chart-palette';
 
 export default function PosDaySummaryPage() {
   const canManage = usePermission('pos.manage');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(istToday);
   const [openDay, setOpenDay] = useState(false);
   const [closeDay, setCloseDay] = useState(false);
+  const [reopenDay, setReopenDay] = useState(false);
 
   const { data } = useQuery({
     queryKey: ['retailer', 'pos', 'day-summary', date],
@@ -50,7 +52,10 @@ export default function PosDaySummaryPage() {
               ) : session.status === 'open' ? (
                 <Button variant="ink" size="sm" onClick={() => setCloseDay(true)}>Close day</Button>
               ) : (
-                <Badge tone="neutral">Day closed</Badge>
+                <>
+                  <Badge tone="neutral">Day closed</Badge>
+                  {date === istToday() && <Button variant="outline" size="sm" onClick={() => setReopenDay(true)}>Reopen</Button>}
+                </>
               )
             )}
           </div>
@@ -156,8 +161,9 @@ export default function PosDaySummaryPage() {
 
       {openDay && <OpenDayDialog date={date} onClose={() => setOpenDay(false)} />}
       {closeDay && data && (
-        <CloseDayDialog date={date} expectedPaise={data.expectedCashPaise} onClose={() => setCloseDay(false)} />
+        <CloseDayDialog date={date} onClose={() => setCloseDay(false)} />
       )}
+      {reopenDay && <ReopenDayDialog onClose={() => setReopenDay(false)} />}
     </Page>
   );
 }
@@ -225,14 +231,16 @@ function CashReconciliation({ data, onOpen, canManage }: { data: PosDaySummary; 
       </div>
     );
   }
-  const expected = s.expectedCashPaise ?? data.expectedCashPaise;
+  const closed = s.status === 'closed';
+  // The count is blind: while the day is open the till is not told what the drawer should hold (that would invite
+  // counting to the number). The figures appear once the drawer has been counted and the day closed.
+  const expected = closed ? (s.expectedCashPaise ?? data.expectedCashPaise) : null;
   const steps = [
     { label: 'Opening float', amountPaise: s.openingFloatPaise, kind: 'start' as const },
-    { label: 'Cash sales', amountPaise: data.cashCollectedPaise, kind: 'addition' as const },
-    { label: 'Cash refunds', amountPaise: -data.cashRefundedPaise, kind: 'deduction' as const },
+    { label: 'Cash sales', amountPaise: data.cashCollectedPaise ?? 0, kind: 'addition' as const },
+    { label: 'Cash refunds', amountPaise: -(data.cashRefundedPaise ?? 0), kind: 'deduction' as const },
     { label: 'Expected in drawer', amountPaise: expected ?? 0, kind: 'total' as const },
   ];
-  const closed = s.status === 'closed';
   const variance = s.cashVariancePaise ?? 0;
   return (
     <div className="rounded-xl border border-line bg-bg p-4">
@@ -241,10 +249,10 @@ function CashReconciliation({ data, onOpen, canManage }: { data: PosDaySummary; 
         <Badge tone={closed ? 'neutral' : 'success'}>{closed ? 'Closed' : 'Open'}</Badge>
       </div>
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-        <WaterfallChart steps={steps} />
+        {closed ? <WaterfallChart steps={steps} /> : <div className="self-center text-[13px] text-ink-3">Count the drawer when you close the day: what it should hold is shown after you submit the count.</div>}
         <div className="space-y-1.5 self-center text-[13px]">
           <div className="flex justify-between text-ink-3"><span>Opening float</span><span className="tabular-nums">{formatPaise(s.openingFloatPaise)}</span></div>
-          <div className="flex justify-between text-ink-3"><span>Expected in drawer</span><span className="tabular-nums">{formatPaise(expected ?? 0)}</span></div>
+          {closed && <div className="flex justify-between text-ink-3"><span>Expected in drawer</span><span className="tabular-nums">{formatPaise(expected ?? 0)}</span></div>}
           {closed && (
             <>
               <div className="flex justify-between text-ink-3"><span>Counted</span><span className="tabular-nums">{formatPaise(s.countedCashPaise ?? 0)}</span></div>
@@ -258,6 +266,33 @@ function CashReconciliation({ data, onOpen, canManage }: { data: PosDaySummary; 
         </div>
       </div>
     </div>
+  );
+}
+
+function ReopenDayDialog({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const [reason, setReason] = useState('');
+  const reopen = useMutation({
+    mutationFn: () => api('/retailer/pos/day/reopen', { method: 'POST', body: { reason: reason.trim() } }),
+    onSuccess: () => {
+      toast.success('Day reopened');
+      void qc.invalidateQueries({ queryKey: ['retailer', 'pos'] });
+      onClose();
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Could not reopen day'),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Reopen the day</DialogTitle></DialogHeader>
+        <p className="text-[13px] text-ink-3">A closed day's count is final. Reopening records who did it and why, and the day must be counted and closed again.</p>
+        <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)" />
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button variant="ink" disabled={reason.trim().length < 3} loading={reopen.isPending} onClick={() => reopen.mutate()}>Reopen day</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -295,12 +330,11 @@ function OpenDayDialog({ date, onClose }: { date: string; onClose: () => void })
   );
 }
 
-function CloseDayDialog({ date, expectedPaise, onClose }: { date: string; expectedPaise: number; onClose: () => void }) {
+function CloseDayDialog({ date, onClose }: { date: string; onClose: () => void }) {
   const qc = useQueryClient();
   const [countedRupees, setCountedRupees] = useState('');
   const [note, setNote] = useState('');
   const countedPaise = Math.round(Number(countedRupees || '0') * 100);
-  const variance = countedPaise - expectedPaise;
   const close = useMutation({
     mutationFn: () =>
       api('/retailer/pos/day/close', {
@@ -318,16 +352,12 @@ function CloseDayDialog({ date, expectedPaise, onClose }: { date: string; expect
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader><DialogTitle>Close day — count the drawer</DialogTitle></DialogHeader>
-        <div className="rounded-lg border border-line bg-bg-2/40 p-3 text-[13px]">
-          <div className="flex justify-between text-ink-3"><span>Expected in drawer</span><span className="tabular-nums">{formatPaise(expectedPaise)}</span></div>
-          <div className={`mt-1 flex justify-between font-medium ${variance === 0 ? 'text-ink' : variance > 0 ? 'text-success' : 'text-danger'}`}>
-            <span>Variance {variance > 0 ? '(over)' : variance < 0 ? '(short)' : ''}</span>
-            <span className="tabular-nums">{countedRupees ? formatPaise(variance) : '—'}</span>
-          </div>
-        </div>
+        <p className="text-[13px] text-ink-3">
+          Count the cash in the drawer and enter it. What it should hold, and any difference, is shown once you submit.
+        </p>
         <div>
           <label className="text-[12px] text-ink-3">Counted cash (₹)</label>
-          <Input type="number" min={0} inputMode="decimal" value={countedRupees} onChange={(e) => setCountedRupees(e.target.value)} placeholder={String(Math.round(expectedPaise / 100))} />
+          <Input type="number" min={0} inputMode="decimal" value={countedRupees} onChange={(e) => setCountedRupees(e.target.value)} placeholder="0" />
         </div>
         <div>
           <label className="text-[12px] text-ink-3">Note (optional)</label>

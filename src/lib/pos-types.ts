@@ -52,6 +52,8 @@ export type PosCustomer = {
   name?: string | null;
   phone?: string | null;
   gstin?: string | null;
+  /** Required by the server whenever a GSTIN is given: a B2B tax invoice carries the buyer's address. */
+  address?: string | null;
 };
 
 export type QuoteLine = {
@@ -80,6 +82,12 @@ export type PosQuote = {
   taxPaise: number;
   roundOffPaise: number;
   payablePaise: number;
+};
+
+/** What returning these lines refunds, priced by the server (a share of what was paid, round-off included). */
+export type PosReturnQuote = {
+  refundPaise: number;
+  lines: { originalSaleItemId: string; qty: number; refundPaise: number }[];
 };
 
 export type PosSaleResult = {
@@ -130,6 +138,8 @@ export type PosSaleDetail = {
   customerNameSnap: string | null;
   customerPhoneSnap: string | null;
   customerGstinSnap: string | null;
+  customerAddressSnap: string | null;
+  taxSplitKind: 'intra_state' | 'inter_state';
   storeLegalNameSnap: string;
   storeGstinSnap: string;
   storeAddressSnap: string;
@@ -140,6 +150,7 @@ export type PosSaleDetail = {
   taxableValuePaise: number;
   cgstPaise: number;
   sgstPaise: number;
+  igstPaise: number;
   taxPaise: number;
   roundOffPaise: number;
   payablePaise: number;
@@ -222,15 +233,16 @@ export type PosDaySummary = {
   byCashier: { cashierId: string; name: string | null; saleCount: number; revenuePaise: number }[];
   // Cash session
   session: PosDaySession | null;
-  cashCollectedPaise: number;
-  cashRefundedPaise: number;
-  expectedCashPaise: number;
+  /** Null while the day is open: the count is blind, so the till is not told what the drawer should hold. */
+  cashCollectedPaise: number | null;
+  cashRefundedPaise: number | null;
+  expectedCashPaise: number | null;
 };
 
 export type PosDayCurrent = {
   date: string;
   session: PosDaySession | null;
-  cashCollectedPaise: number;
-  cashRefundedPaise: number;
-  expectedCashPaise: number;
+  cashCollectedPaise: number | null;
+  cashRefundedPaise: number | null;
+  expectedCashPaise: number | null;
 };

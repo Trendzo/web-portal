@@ -265,7 +265,6 @@ export const router = createBrowserRouter([
       { path: 'refund-reconciliation', element: <Navigate to="/admin/disputes?tab=refunds" replace /> },
       { path: 'post-payout-recovery', element: <Navigate to="/admin/disputes?tab=refunds" replace /> },
       // §17 Invoicing
-      { path: 'invoice-numbering', element: <RedirectToMoneyTab tab="invoices" sub="numbering" /> },
       { path: 'gst-returns', element: <RedirectToMoneyTab tab="invoices" sub="returns" /> },
       // §18 Settlement / Money hub
       { path: 'money', element: <AdminMoney /> },

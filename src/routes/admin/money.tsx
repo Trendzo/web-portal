@@ -13,12 +13,12 @@ import { LeftoversPanel } from './tail-of-cycle';
 import { WalletPayoutsPanel } from './wallet-payouts';
 import { BillingPanel } from './billing-console';
 import { InvoiceOpsPanel } from './invoice-ops';
-import { InvoiceNumberingPanel } from './invoice-numbering';
 import { GstReturnsPanel } from './gst-returns';
 import { PaymentReconciliationPanel } from './payment-reconciliation';
 import { PaymentFailuresPanel } from './payment-failures';
 import { FeesPanel } from './fees';
 import { MoneyApprovalsPanel } from './money-approvals';
+import { FinanceHealthPanel } from './finance-health';
 
 /**
  * Money hub — the whole settlement / invoicing / reconciliation / fees domain
@@ -63,8 +63,7 @@ export default function AdminMoney() {
         label: 'Invoices & GST',
         subs: [
           { key: 'billing', label: 'Monthly billing', show: can('payouts.view') && superOk, Panel: BillingPanel },
-          { key: 'fix', label: 'Fix invoices', show: can('invoicing.numbering.edit'), Panel: InvoiceOpsPanel },
-          { key: 'numbering', label: 'Invoice numbering', show: can('invoicing.numbering.edit') && superOk, Panel: InvoiceNumberingPanel },
+          { key: 'fix', label: 'Fix invoices', show: can('invoicing.issue'), Panel: InvoiceOpsPanel },
           { key: 'returns', label: 'GST returns', show: can('invoicing.gst_returns.generate'), Panel: GstReturnsPanel },
         ],
       },
@@ -74,6 +73,13 @@ export default function AdminMoney() {
         subs: [
           { key: 'payments', label: 'Match gateway statements', show: can('refunds.view'), Panel: PaymentReconciliationPanel },
           { key: 'failures', label: 'Failed payments', show: can('refunds.view'), Panel: PaymentFailuresPanel },
+        ],
+      },
+      {
+        key: 'health',
+        label: 'Health',
+        subs: [
+          { key: 'checks', label: 'Money checks', show: can('finance_health.view'), Panel: FinanceHealthPanel },
         ],
       },
       {
