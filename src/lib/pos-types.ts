@@ -236,6 +236,8 @@ export type PosDaySummary = {
   /** Null while the day is open: the count is blind, so the till is not told what the drawer should hold. */
   cashCollectedPaise: number | null;
   cashRefundedPaise: number | null;
+  cashPaidInPaise: number | null;
+  cashPaidOutPaise: number | null;
   expectedCashPaise: number | null;
 };
 
@@ -244,5 +246,7 @@ export type PosDayCurrent = {
   session: PosDaySession | null;
   cashCollectedPaise: number | null;
   cashRefundedPaise: number | null;
+  cashPaidInPaise: number | null;
+  cashPaidOutPaise: number | null;
   expectedCashPaise: number | null;
 };

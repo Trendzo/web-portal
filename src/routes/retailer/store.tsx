@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link, NavLink, Outlet, useOutletContext } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { uploadMedia } from '@/lib/upload';
 import { storeStatusMeta } from '@/lib/status';
-import type { RetailerFeeView, RetailerProfile, Store } from '@/lib/types';
+import type { RetailerFeeView, RetailerProfile, Store, VerificationSummary } from '@/lib/types';
+import { verificationStatusMeta } from '@/lib/verification';
 import { Page, PageHeader, SectionHeading } from '@/components/ui/page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,7 +24,6 @@ import {
 } from '@/components/ui/dialog';
 import { usePermission } from '@/lib/use-permission';
 import { ClarificationThread } from '@/components/admin/clarification-thread';
-import { KycReverificationPanel } from './kyc';
 import { cn } from '@/lib/cn';
 import type { StoreVisibilityWhilePaused } from '@/lib/types';
 
@@ -37,6 +37,7 @@ type MeResponse = {
   store: StoreWithPause | null;
   /** In-flight owner-filed lifecycle request, if any — drives "pending" states below. */
   pendingAccountRequest: 'account_deletion' | 'account_reopen' | null;
+  verification: VerificationSummary | null;
 };
 
 /** GET /retailer/account/appeal — one suspend/terminate appeal-thread message. */
@@ -121,7 +122,7 @@ const TABS: ReadonlyArray<{ to: string; label: string; end?: boolean }> = [
   { to: '/retailer/store/hours', label: 'Hours' },
   { to: '/retailer/store/address', label: 'Address' },
   { to: '/retailer/store/bank', label: 'Legal & Bank' },
-  { to: '/retailer/store/kyc', label: 'KYC' },
+  { to: '/retailer/store/kyc', label: 'Verification & fees' },
   { to: '/retailer/store/status', label: 'Status' },
 ];
 
@@ -215,9 +216,13 @@ export function StoreAddressSection() {
       <MetaList
         cols={2}
         items={[
-          { label: 'Address', value: store.address },
-          { label: 'Coordinates', value: `${store.lat.toFixed(5)}, ${store.lng.toFixed(5)}`, mono: true },
-          { label: 'State code', value: store.stateCode, mono: true },
+          { label: 'Address', value: store.address ?? 'Added at verification' },
+          {
+            label: 'Coordinates',
+            value: store.lat != null && store.lng != null ? `${store.lat.toFixed(5)}, ${store.lng.toFixed(5)}` : '—',
+            mono: true,
+          },
+          { label: 'State code', value: store.stateCode ?? '—', mono: true },
         ]}
       />
     </section>
@@ -234,26 +239,63 @@ export function StoreBankSection() {
   );
 }
 
+/** Where the store stands in verification, with a way into the full flow at /retailer/verification. */
+function VerificationCard() {
+  const { data, isLoading } = useQuery({
+    queryKey: ['retailer', 'me'],
+    queryFn: () => api<MeResponse>('/retailer/me'),
+  });
+  if (isLoading) return <Skeleton className="h-24" />;
+  const v = data?.verification;
+  if (!v) return null;
+  const meta = v.status === 'none' ? null : verificationStatusMeta(v.status);
+  const summary = v.verified
+    ? v.status === 'none'
+      ? 'Your store is verified.'
+      : 'Your store is verified; a periodic document check is open.'
+    : v.status === 'submitted'
+      ? 'Your details are with our team for review.'
+      : v.status === 'changes_requested'
+        ? `The reviewer asked for changes to ${v.flagged} item${v.flagged === 1 ? '' : 's'}.`
+        : 'Add your business details and documents to start selling.';
+  const cta = v.verified && v.status === 'none' ? null : v.status === 'submitted' ? 'View submission' : 'Open verification';
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-bg p-5">
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <Badge tone={v.verified ? 'success' : 'warning'}>{v.verified ? 'Verified' : 'Not verified'}</Badge>
+          {meta && <Badge tone={meta.tone} flat>{meta.label}</Badge>}
+        </div>
+        <p className="text-[13px] text-ink-2">{summary}</p>
+      </div>
+      {cta && (
+        <Button asChild variant="outline">
+          <Link to="/retailer/verification">{cta}</Link>
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /**
- * KYC page — compliance documents (formerly the "Documents" tab) plus the fees
- * view that used to live at `/retailer/fees`, merged here so all the
- * regulator-facing / fee info sits on one page.
+ * Verification status plus the fees view that used to live at `/retailer/fees`, merged
+ * here so all the regulator-facing / fee info sits on one page. The documents themselves
+ * are handled on /retailer/verification.
  */
 export function StoreKycSection() {
-  const canSeeFees = usePermission('fees.view');
-  const canSeeCompliance = usePermission('compliance.view');
+  const hasFeesPermission = usePermission('fees.view');
+  // Fees apply once the store can sell; the API refuses them before verification.
+  const { data: me } = useQuery({
+    queryKey: ['retailer', 'me'],
+    queryFn: () => api<MeResponse>('/retailer/me'),
+  });
+  const canSeeFees = hasFeesPermission && me?.store?.verifiedAt != null;
   return (
     <div className="space-y-10">
       <section>
-        <SectionHeading title="Compliance documents" />
-        <StoreDocumentsPanel />
+        <SectionHeading title="Verification" />
+        <VerificationCard />
       </section>
-      {canSeeCompliance && (
-        <section>
-          <SectionHeading title="KYC re-verification" />
-          <KycReverificationPanel />
-        </section>
-      )}
       {canSeeFees && (
         <section>
           <SectionHeading title="Fees affecting your store" />
@@ -770,7 +812,7 @@ function StoreHoursPanel() {
   );
 }
 
-function BankAccountPanel({ platformFeeBp, payoutCadenceDays, gstin }: { platformFeeBp: number; payoutCadenceDays: number; gstin: string }) {
+function BankAccountPanel({ platformFeeBp, payoutCadenceDays, gstin }: { platformFeeBp: number; payoutCadenceDays: number; gstin: string | null }) {
   const { data, isLoading } = useQuery({
     queryKey: ['retailer', 'store', 'bank'],
     queryFn: () => api<{ accountHolderName: string; accountNumber: string; ifsc: string; bankName: string | null; pennyDropStatus: string; pennyDropAt: string | null } | null>('/retailer/store/bank'),
@@ -780,7 +822,7 @@ function BankAccountPanel({ platformFeeBp, payoutCadenceDays, gstin }: { platfor
     <MetaList
       cols={2}
       items={[
-        { label: 'GSTIN', value: gstin, mono: true },
+        { label: 'GSTIN', value: gstin ?? 'Added at verification', mono: true },
         { label: 'Platform fee', value: platformFeeBp > 0 ? `${(platformFeeBp / 100).toFixed(2)}%` : 'Set on approval' },
         { label: 'Payout cadence', value: payoutCadenceDays > 0 ? `Every ${payoutCadenceDays} days` : 'Set on approval' },
         { label: 'Bank account', value: 'Not on file' },
@@ -791,7 +833,7 @@ function BankAccountPanel({ platformFeeBp, payoutCadenceDays, gstin }: { platfor
     <MetaList
       cols={2}
       items={[
-        { label: 'GSTIN', value: gstin, mono: true },
+        { label: 'GSTIN', value: gstin ?? 'Added at verification', mono: true },
         { label: 'Platform fee', value: platformFeeBp > 0 ? `${(platformFeeBp / 100).toFixed(2)}%` : 'Set on approval' },
         { label: 'Payout cadence', value: payoutCadenceDays > 0 ? `Every ${payoutCadenceDays} days` : 'Set on approval' },
         { label: 'Account holder', value: data.accountHolderName },
@@ -801,170 +843,6 @@ function BankAccountPanel({ platformFeeBp, payoutCadenceDays, gstin }: { platfor
         { label: 'Penny drop', value: data.pennyDropStatus.replace(/_/g, ' '), hint: data.pennyDropAt ? `Verified ${new Date(data.pennyDropAt).toLocaleDateString()}` : '' },
       ]}
     />
-  );
-}
-
-type KycDoc = { id: string; kind: string; label: string; status: string; uploadedAt: string | null; fileUrl: string | null };
-
-function StoreDocumentsPanel() {
-  const qc = useQueryClient();
-  const { data } = useQuery({
-    queryKey: ['retailer', 'store', 'documents'],
-    queryFn: () => api<KycDoc[]>('/retailer/store/documents'),
-  });
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const activeDocRef = useRef<string | null>(null);
-  const [uploading, setUploading] = useState<string | null>(null);
-  const [preview, setPreview] = useState<KycDoc | null>(null);
-  // Doc whose file is being preloaded before the modal opens. While set, every
-  // View button is disabled (the active one shows a spinner) so we don't kick
-  // off a second load mid-flight or pop a modal that then reflows on image load.
-  const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
-
-  const docs = data ?? [];
-
-  function openPreview(d: KycDoc) {
-    if (!d.fileUrl) return;
-    const clean = d.fileUrl.split('?')[0]?.toLowerCase() ?? '';
-    const isImage = /\.(png|jpe?g|gif|webp|avif|svg)$/.test(clean);
-    // Non-images (PDF / other) render in an iframe that paints progressively —
-    // no layout shift to guard against, so open immediately.
-    if (!isImage) {
-      setPreview(d);
-      return;
-    }
-    setPreviewLoadingId(d.id);
-    const img = new Image();
-    const done = () => {
-      setPreviewLoadingId(null);
-      setPreview(d);
-    };
-    img.onload = done;
-    img.onerror = done; // open anyway; the modal shows a broken-image / fallback
-    img.src = d.fileUrl;
-  }
-
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    const docId = activeDocRef.current;
-    if (!file || !docId) return;
-    setUploading(docId);
-    try {
-      const { url } = await uploadMedia(file, { folder: 'kyc' });
-      await api(`/retailer/store/documents/${docId}/upload`, {
-        method: 'POST',
-        body: { url },
-      });
-      void qc.invalidateQueries({ queryKey: ['retailer', 'store', 'documents'] });
-      toast.success('Document uploaded');
-    } catch {
-      toast.error('Upload failed');
-    } finally {
-      setUploading(null);
-      activeDocRef.current = null;
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  }
-
-  if (docs.length === 0) {
-    return (
-      <div className="rounded-lg border border-dashed border-rule py-10 text-center text-[13px] text-ink-3">
-        No compliance documents required at this time.
-      </div>
-    );
-  }
-
-  return (
-    <>
-      <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChange} />
-      <ul className="space-y-2">
-        {docs.map((d) => (
-          <li key={d.id} className="flex items-center justify-between rounded-lg border border-line bg-bg px-4 py-3">
-            <div>
-              <div className="text-[13.5px] font-medium text-ink">{d.label}</div>
-              <div className="text-[11.5px] text-ink-3">
-                {d.uploadedAt ? `Uploaded ${new Date(d.uploadedAt).toLocaleDateString()}` : 'Not uploaded'}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Badge tone={d.status === 'verified' ? 'success' : d.status === 'pending_review' ? 'warning' : d.status === 'rejected' ? 'danger' : 'neutral'}>
-                {d.status.replace(/_/g, ' ')}
-              </Badge>
-              {d.fileUrl && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  loading={previewLoadingId === d.id}
-                  disabled={previewLoadingId !== null && previewLoadingId !== d.id}
-                  onClick={() => openPreview(d)}
-                >
-                  View
-                </Button>
-              )}
-              {(d.status === 'rejected' || d.status === 'missing') && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  loading={uploading === d.id}
-                  onClick={() => {
-                    activeDocRef.current = d.id;
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  Re-upload
-                </Button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-
-      <Dialog open={preview !== null} onOpenChange={(o) => !o && setPreview(null)}>
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>{preview?.label}</DialogTitle>
-          </DialogHeader>
-          {preview?.fileUrl && <DocPreview url={preview.fileUrl} label={preview.label} />}
-          <DialogFooter>
-            {preview?.fileUrl && (
-              <Button asChild variant="outline">
-                <a href={preview.fileUrl} target="_blank" rel="noreferrer">Open in new tab</a>
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
-/** In-modal document preview: images inline, PDFs in an iframe, anything else
- *  falls back to the "Open in new tab" action in the footer. */
-function DocPreview({ url, label }: { url: string; label: string }) {
-  const clean = url.split('?')[0]?.toLowerCase() ?? '';
-  const isImage = /\.(png|jpe?g|gif|webp|avif|svg)$/.test(clean);
-  const isPdf = clean.endsWith('.pdf');
-
-  if (isImage) {
-    return (
-      <div className="flex max-h-[70vh] justify-center overflow-auto rounded-md border border-line bg-bg-2/40 p-2">
-        <img src={url} alt={label} className="max-h-[66vh] w-auto object-contain" />
-      </div>
-    );
-  }
-  if (isPdf) {
-    return (
-      <iframe
-        src={url}
-        title={label}
-        className="h-[70vh] w-full rounded-md border border-line bg-bg-2/40"
-      />
-    );
-  }
-  return (
-    <div className="rounded-md border border-dashed border-rule py-10 text-center text-[13px] text-ink-3">
-      Preview not available for this file type. Use “Open in new tab”.
-    </div>
   );
 }
 

@@ -1,8 +1,5 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import type { AdminRetailerView } from '@/lib/types';
 import { useAuth } from '@/lib/auth';
 import { Page, PageHeader } from '@/components/ui/page';
 import { Badge } from '@/components/ui/badge';
@@ -25,21 +22,12 @@ function TabCount({ count }: { count: number | undefined }) {
  * consumers) behind one sidebar entry, as URL-synced tabs (`?tab=`). Detail
  * routes (`retailers/:id`, `consumers/:id`) and the retailer onboarding wizard
  * (`retailers/new`) are unchanged and still deep-link in. The Retailers tab
- * badge surfaces how many sign-ups are awaiting approval.
+ * tab lists every signed-up retailer, verified or not.
  */
 export default function AdminUsersHub() {
   const [params, setParams] = useSearchParams();
   const perms = useAuth((s) => s.session?.permissions);
 
-  // Shares the query key with RetailersPanel — one fetch, badge stays in sync.
-  const retailers = useQuery({
-    queryKey: ['admin', 'retailers', 'all'],
-    queryFn: () => api<AdminRetailerView[]>('/admin/retailers'),
-    staleTime: 60_000,
-  });
-  const pendingRetailers = (retailers.data ?? []).filter(
-    (r) => r.status === 'pending_approval',
-  ).length;
 
   const tabs = useMemo(
     () =>
@@ -48,7 +36,7 @@ export default function AdminUsersHub() {
           key: 'retailers',
           label: 'Retailers',
           show: !perms || perms['applications.view'] === true,
-          count: pendingRetailers,
+          count: undefined as number | undefined,
           Panel: RetailersPanel,
         },
         {
@@ -66,7 +54,7 @@ export default function AdminUsersHub() {
           Panel: DriversPanel,
         },
       ].filter((t) => t.show),
-    [perms, pendingRetailers],
+    [perms],
   );
 
   const fallback = tabs[0]?.key ?? 'retailers';
@@ -87,7 +75,7 @@ export default function AdminUsersHub() {
       <PageHeader
         kicker="Users"
         title="Users"
-        description="Everyone on the platform — selling retailers, buying consumers, and delivery drivers. Approve sign-ups, search the directory, and manage any account."
+        description="Everyone on the platform — selling retailers, buying consumers, and delivery drivers. Search the directory and manage any account."
       />
 
       <Tabs value={active} onValueChange={setTab}>

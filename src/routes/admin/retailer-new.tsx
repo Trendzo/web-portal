@@ -289,6 +289,7 @@ export default function AdminRetailerNew() {
             store: {
               storeName: form.storeName.trim(),
               address: form.address.trim(),
+              pincode: form.pincode.trim(),
               stateCode: form.stateCode.trim(),
               lat: form.lat,
               lng: form.lng,

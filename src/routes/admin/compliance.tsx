@@ -9,11 +9,14 @@ import {
   dataExportStatusMeta,
   formatAge,
 } from '@/lib/status';
-import { kycReverificationStatusMeta } from '@/lib/status';
+import {
+  verificationKindLabel,
+  verificationStatusMeta,
+  type VerificationCycle,
+} from '@/lib/verification';
 import type {
   AccountDeletionRequest,
   DataExportRequest,
-  KycReverification,
   PolicyEnforcementAction,
 } from '@/lib/types';
 import { Card, CardContent } from '@/components/ui/card';
@@ -36,7 +39,7 @@ import {
 const COMPLIANCE_STALE_MS = 60_000;
 
 const CATEGORIES = [
-  { value: 'kyc', label: 'KYC due' },
+  { value: 'kyc', label: 'Verifications' },
   { value: 'floor', label: 'Performance issues' },
   { value: 'exports', label: 'Data exports' },
   { value: 'deletions', label: 'Account deletions' },
@@ -52,7 +55,7 @@ type Category = (typeof CATEGORIES)[number]['value'];
 export function useComplianceData() {
   const kyc = useQuery({
     queryKey: ['admin', 'compliance', 'kyc'],
-    queryFn: () => api<KycReverification[]>('/admin/compliance/kyc'),
+    queryFn: () => api<VerificationCycle[]>('/admin/compliance/kyc'),
     staleTime: COMPLIANCE_STALE_MS,
   });
   const floor = useQuery({
@@ -128,35 +131,44 @@ export function CompliancePanel() {
   );
 }
 
-function KycPanel({ data, isLoading }: { data: KycReverification[] | undefined; isLoading: boolean }) {
-  const list = [...(data ?? [])].sort(
-    (a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime(),
-  );
+/** Verification cycles, the ones that need the reviewer first, then by age. */
+const ATTENTION: Record<string, number> = { submitted: 0, overdue: 1, pending: 2, changes_requested: 3 };
+
+function KycPanel({ data, isLoading }: { data: VerificationCycle[] | undefined; isLoading: boolean }) {
+  const list = (data ?? [])
+    .filter((k) => k.status !== 'approved' && k.status !== 'rejected')
+    .sort((a, b) => (ATTENTION[a.status] ?? 9) - (ATTENTION[b.status] ?? 9));
   if (isLoading) return <Skeleton className="h-32" />;
-  if (list.length === 0) return <Empty kicker="All clear" title="No KYC re-verifications due." />;
+  if (list.length === 0) return <Empty kicker="All clear" title="No store verifications need attention." />;
   return (
     <ul className="space-y-2">
       {list.map((k) => {
-        const meta = kycReverificationStatusMeta(k.status);
-        const dueIn = Math.round((new Date(k.dueAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+        const meta = verificationStatusMeta(k.status);
+        const dueIn = k.dueAt ? Math.round((new Date(k.dueAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : null;
         const uploadedCount = k.documents.filter((d) => d.status !== 'missing').length;
+        const flagged = k.fields.filter((f) => f.review?.status === 'needs_change').length;
         return (
           <Card key={k.id}>
             <CardContent className="flex flex-wrap items-center gap-3 p-4">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[14px] font-medium text-ink truncate">
-                    {k.storeName ?? `Store ${k.storeId ?? k.retailerId ?? ''}`}
+                    {k.storeName ?? `Store ${k.storeId}`}
                   </span>
                   <Badge tone={meta.tone}>{meta.label}</Badge>
-                  <Badge tone={dueIn < 0 ? 'danger' : dueIn < 7 ? 'warning' : 'neutral'} flat>
-                    {dueIn < 0 ? `${-dueIn} days overdue` : `Due in ${dueIn} days`}
-                  </Badge>
+                  <Badge tone="neutral" flat>{verificationKindLabel(k.kind)}</Badge>
+                  {dueIn !== null && (
+                    <Badge tone={dueIn < 0 ? 'danger' : dueIn < 7 ? 'warning' : 'neutral'} flat>
+                      {dueIn < 0 ? `${-dueIn} days overdue` : `Due in ${dueIn} days`}
+                    </Badge>
+                  )}
                 </div>
                 <div className="mt-1 text-[12px] text-ink-3">
-                  {uploadedCount}/{k.documents.length} uploaded ·{' '}
+                  {k.submittedAt ? `Submitted ${formatAge(k.submittedAt)} · ` : ''}
+                  {uploadedCount}/{k.documents.length} documents ·{' '}
                   {k.documents.filter((d) => d.status === 'verified').length} verified ·{' '}
                   {k.documents.filter((d) => d.status === 'rejected').length} rejected
+                  {k.kind === 'initial' && flagged > 0 ? ` · ${flagged} field${flagged === 1 ? '' : 's'} flagged` : ''}
                 </div>
               </div>
               <Button asChild variant="outline" size="sm" iconRight={<ArrowUpRight className="size-3.5" />}>

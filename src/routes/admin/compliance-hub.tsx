@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { Application, ChangeRequest } from '@/lib/types';
+import type { ChangeRequest } from '@/lib/types';
 import { useAuth } from '@/lib/auth';
 import { Page } from '@/components/ui/page';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +10,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CompliancePanel, useComplianceData } from './compliance';
 import { ChangeRequestsPanel } from './change-requests';
 import { PolicyEnforcementPanel } from './policy-enforcement';
-import { ApplicationsPanel } from './applications';
 
 function TabCount({ count }: { count: number | undefined }) {
   if (!count) return null;
@@ -40,26 +39,13 @@ export default function AdminComplianceHub() {
     queryFn: () => api<ChangeRequest[]>('/admin/compliance/change-requests?status=pending'),
     staleTime: 60_000,
   });
-  // Shares the query key with ApplicationsPanel (status='pending', its default).
-  const pendingApps = useQuery({
-    queryKey: ['admin', 'applications', 'pending'],
-    queryFn: () => api<Application[]>('/admin/applications?limit=50&status=pending'),
-    staleTime: 60_000,
-  });
 
   const tabs = useMemo(
     () =>
       [
         {
-          key: 'applications',
-          label: 'Applications',
-          show: !perms || perms['applications.view'] === true,
-          count: pendingApps.data?.length,
-          Panel: ApplicationsPanel,
-        },
-        {
           key: 'queue',
-          label: 'KYC',
+          label: 'Verifications',
           show: !perms || perms['kyc.review'] === true,
           count: compliance.total,
           Panel: CompliancePanel,
@@ -84,7 +70,6 @@ export default function AdminComplianceHub() {
       compliance.total,
       compliance.counts.floor,
       pendingChanges.data?.length,
-      pendingApps.data?.length,
     ],
   );
 

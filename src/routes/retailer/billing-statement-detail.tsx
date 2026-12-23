@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Download } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { formatPaise } from '@/lib/status';
 import type { BillingStatementDetail } from '@/lib/types';
@@ -19,6 +20,16 @@ export default function RetailerBillingStatementDetail() {
     enabled: Boolean(id),
   });
 
+  /** The PDF is the month's statement; it exists once ClosetX has closed that month. */
+  async function downloadPdf() {
+    try {
+      const { pdfUrl } = await api<{ pdfUrl: string }>(`/retailer/billing-statements/${id}/pdf`);
+      window.open(pdfUrl, '_blank', 'noopener');
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : 'The PDF is not available yet');
+    }
+  }
+
   if (isLoading) return <Page><Skeleton className="h-72" /></Page>;
   if (!data) return <Page><PageHeader title="Statement not found" /></Page>;
 
@@ -33,7 +44,7 @@ export default function RetailerBillingStatementDetail() {
             <Button asChild variant="ghost" size="sm" iconLeft={<ArrowLeft className="size-3.5" />}>
               <Link to="/retailer/billing-statements">Back</Link>
             </Button>
-            <Button variant="outline" size="sm" iconLeft={<Download className="size-3.5" />} disabled>
+            <Button variant="outline" size="sm" iconLeft={<Download className="size-3.5" />} onClick={() => void downloadPdf()}>
               Download PDF
             </Button>
           </div>
@@ -49,7 +60,9 @@ export default function RetailerBillingStatementDetail() {
               items={[
                 { label: 'Gross', value: formatPaise(data.grossPaise), mono: true },
                 { label: '− Commission', value: formatPaise(data.commissionPaise), mono: true },
+                { label: '− GST on commission', value: formatPaise(data.commissionTaxPaise), mono: true },
                 { label: '− TCS', value: formatPaise(data.tcsPaise), mono: true },
+                { label: '− TDS', value: formatPaise(data.tdsPaise), mono: true },
                 { label: '− Refunds deducted', value: formatPaise(data.refundsPaise), mono: true },
                 { label: '− Held back', value: formatPaise(data.holdsPaise), mono: true },
                 { label: '± Adjustments', value: formatPaise(data.adjustmentsPaise), mono: true },

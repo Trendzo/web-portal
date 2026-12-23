@@ -23,14 +23,13 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { retailerStatusMeta, storeStatusMeta } from '@/lib/status';
-import type { ClarificationMessage, Listing, RetailerOrder, RetailerProfile, Store } from '@/lib/types';
+import type { Listing, RetailerMe, RetailerOrder, RetailerProfile, Store, VerificationSummary } from '@/lib/types';
 import { deriveGate } from '@/lib/gate';
 import { GateNotice } from '@/components/retailer/gate-notice';
 import { Page, PageHeader } from '@/components/ui/page';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ClarificationThread } from '@/components/admin/clarification-thread';
 import { Count } from '@/components/ui/count';
 import { LineChart, type Series } from '@/components/ui/line-chart';
 import { Segmented } from '@/components/ui/segmented';
@@ -225,15 +224,6 @@ function LegalGate({ kinds }: { kinds: LegalKind[] }) {
   );
 }
 
-type MeResponse = {
-  retailer: RetailerProfile;
-  store: Store | null;
-  termsAcceptanceRequired?: boolean;
-  currentTermsVersion?: string;
-  privacyAcceptanceRequired?: boolean;
-  currentPrivacyVersion?: string;
-};
-
 export default function RetailerDashboard() {
   const session = useAuth((s) => s.session);
   const patchRetailer = useAuth((s) => s.patchRetailer);
@@ -241,7 +231,7 @@ export default function RetailerDashboard() {
 
   const { data, isLoading } = useQuery({
     queryKey: ['retailer', 'me'],
-    queryFn: () => api<MeResponse>('/retailer/me'),
+    queryFn: () => api<RetailerMe>('/retailer/me'),
   });
 
   if (data?.retailer && fallback && data.retailer.status !== fallback.status) {
@@ -270,7 +260,8 @@ export default function RetailerDashboard() {
     return <Page><Skeleton className="h-12 w-2/3" /></Page>;
   }
 
-  const firstName = retailer.legalName.split(' ')[0] ?? retailer.legalName;
+  const displayName = retailer.legalName ?? store?.legalName ?? '';
+  const firstName = displayName.split(' ')[0] || 'there';
   const freshAt = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
 
   return (
@@ -314,7 +305,7 @@ export default function RetailerDashboard() {
           loadingOrders={ordersQuery.isLoading}
         />
       ) : (
-        <PreLive retailer={retailer} store={store} loading={isLoading} />
+        <PreLive retailer={retailer} store={store} verification={data?.verification ?? null} loading={isLoading} />
       )}
     </Page>
   );
@@ -322,13 +313,22 @@ export default function RetailerDashboard() {
 
 // ───────── Pre-live (onboarding) ─────────
 
-function PreLive({ retailer, store, loading }: { retailer: RetailerProfile; store: Store | null; loading: boolean }) {
+function PreLive({
+  retailer,
+  store,
+  verification,
+  loading,
+}: {
+  retailer: RetailerProfile;
+  store: Store | null;
+  verification: VerificationSummary | null;
+  loading: boolean;
+}) {
   return (
     <>
       <StatusHero retailer={retailer} store={store} loading={loading} />
-      <div className="mt-6 grid gap-6 lg:grid-cols-[3fr_2fr]">
-        <Steps retailer={retailer} store={store} />
-        <ClarificationPanel retailer={retailer} />
+      <div className="mt-6 max-w-3xl">
+        <Steps store={store} verification={verification} />
       </div>
     </>
   );
@@ -344,17 +344,17 @@ function StatusHero({ retailer, store, loading }: { retailer: RetailerProfile; s
   let subtitle: string;
   let nextStep: { label: string; to: string } | null = null;
 
-  if (retailer.status === 'pending_approval') {
-    title = 'Your account is being reviewed.';
-    subtitle = 'Admin usually responds within a working day. Your store will be created automatically on approval.';
-    nextStep = { label: store ? 'View storefront' : 'Set up storefront', to: '/retailer/store' };
-  } else if (retailer.status === 'terminated') {
+  if (retailer.status === 'terminated') {
     title = 'Your account has been terminated.';
     subtitle = 'Contact admin to learn why and request reactivation.';
   } else if (!store) {
-    title = 'Your store is ready — add inventory to go live.';
-    subtitle = 'Your store was created automatically when your application was approved.';
+    title = 'Your store is being set up.';
+    subtitle = 'If this persists, sign out and back in, or contact admin.';
     nextStep = { label: 'View store profile', to: '/retailer/store' };
+  } else if (store.status === 'onboarding' && !store.verifiedAt) {
+    title = 'Add products now, verify to go live.';
+    subtitle = 'Build your catalogue while you complete verification — publishing and orders switch on once you are approved.';
+    nextStep = { label: 'Verify your store', to: '/retailer/verification' };
   } else if (store.status === 'onboarding') {
     title = 'Add inventory to start selling.';
     subtitle = 'Your store is set up. Add products and manage stock to go live.';
@@ -376,7 +376,7 @@ function StatusHero({ retailer, store, loading }: { retailer: RetailerProfile; s
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            <Badge tone={rMeta.tone} pulse={retailer.status === 'pending_approval'}>
+            <Badge tone={rMeta.tone}>
               Account: {rMeta.label}
             </Badge>
             {sMeta && (
@@ -398,33 +398,37 @@ function StatusHero({ retailer, store, loading }: { retailer: RetailerProfile; s
   );
 }
 
-function Steps({ retailer, store }: { retailer: RetailerProfile; store: Store | null }) {
+function Steps({ store, verification }: { store: Store | null; verification: VerificationSummary | null }) {
+  const verified = !!store?.verifiedAt;
+  const inReview = verification?.status === 'submitted';
+  const changesAsked = verification?.status === 'changes_requested';
   const steps = [
-    { title: 'Application submitted', done: true, desc: 'Pending — awaiting admin pickup.' },
+    { title: 'Account created', done: true, desc: store ? `${store.legalName} is set up.` : 'Your account is ready.' },
     {
-      title: 'Under review',
-      done: retailer.status === 'active',
-      pending: retailer.status === 'pending_approval',
-      desc: retailer.status === 'pending_approval' ? 'Admin has the file open.' : retailer.status === 'active' ? 'Reviewed.' : 'Account terminated.',
+      title: 'Add your products',
+      done: false,
+      pending: !verified,
+      desc: 'Build your catalogue now — drafts are saved to your account and you can publish as soon as you are verified.',
+      cta: { label: 'Add product', to: '/retailer/listings' },
     },
     {
-      title: 'Application approved',
-      done: retailer.status === 'active',
-      pending: retailer.status === 'pending_approval',
-      desc: retailer.status === 'pending_approval' ? 'Once approved, your store is created automatically.' : retailer.status === 'active' ? 'You are admitted to the platform.' : 'Application closed.',
+      title: 'Verify your store',
+      done: verified,
+      pending: !verified,
+      desc: verified
+        ? 'Your business details and documents are approved.'
+        : inReview
+          ? 'Your submission is with our team for review.'
+          : changesAsked
+            ? 'The reviewer asked for a few changes — fix them and submit again.'
+            : 'Add your business details and documents for review.',
+      cta: verified ? null : { label: inReview ? 'View submission' : 'Open verification', to: '/retailer/verification' },
     },
     {
-      title: 'Store created',
-      done: !!store,
-      desc: store ? `${store.legalName} provisioned automatically.` : 'Created automatically on approval.',
-      cta: store ? { label: 'View store profile', to: '/retailer/store' } : null,
-    },
-    {
-      title: 'Add inventory & go live',
+      title: 'Go live',
       done: store?.status === 'active',
-      pending: store?.status === 'onboarding',
-      desc: store?.status === 'onboarding' ? 'Add products to your store to start selling.' : store?.status === 'active' ? 'Live.' : 'Pending.',
-      cta: store?.status === 'onboarding' || store?.status === 'active' ? { label: 'Add product', to: '/retailer/listings' } : null,
+      desc: store?.status === 'active' ? 'Live.' : verified ? 'Publish a product to go live.' : 'Available once you are verified.',
+      cta: verified && store?.status !== 'active' ? { label: 'Publish a product', to: '/retailer/listings' } : null,
     },
   ];
   const completedCount = steps.filter((s) => s.done).length;
@@ -462,46 +466,6 @@ function Steps({ retailer, store }: { retailer: RetailerProfile; store: Store | 
       </ol>
     </section>
   );
-}
-
-function ClarificationPanel({ retailer }: { retailer: RetailerProfile }) {
-  const qc = useQueryClient();
-  const { data } = useQuery({
-    queryKey: ['retailer', 'application', 'messages'],
-    // Retailer onboarding routes mount at prefix '' — the authed thread is /application/messages.
-    queryFn: () => api<ClarificationMessage[]>('/application/messages'),
-  });
-  const reply = useMutation({
-    mutationFn: (body: string) =>
-      api('/application/messages', { method: 'POST', body: { body } }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['retailer', 'application', 'messages'] }),
-    onError: () => toast.error('Failed to send reply'),
-  });
-  const messages = data ?? [];
-  return (
-    <section>
-      <div className="mb-3 flex items-end justify-between gap-3">
-        <div>
-          <div className="kicker mb-1">Clarification</div>
-          <h2 className="text-[15px] font-semibold text-ink">Conversation with admin</h2>
-        </div>
-        {messages.length > 0 && (
-          <span className="text-[12px] text-ink-3">{messages.length} message{messages.length === 1 ? '' : 's'}</span>
-        )}
-      </div>
-      <div className="rounded-xl border border-line bg-bg p-4">
-        <ClarificationThread
-          messages={messages}
-          canReply
-          replyAs="retailer"
-          replyPending={reply.isPending}
-          onReply={(body) => reply.mutate(body)}
-        />
-      </div>
-    </section>
-  );
-
-  void retailer;
 }
 
 // ───────── Live dashboard ─────────

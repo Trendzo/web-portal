@@ -1,3 +1,4 @@
+import { DrawerCash } from './drawer-cash';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -70,6 +71,7 @@ export default function PosDaySummaryPage() {
       ) : (
         <div className="space-y-4">
           <CashReconciliation data={data} onOpen={() => canManage && setOpenDay(true)} canManage={canManage} />
+          <DrawerCash date={date} canManage={canManage} open={session?.status !== 'closed'} />
 
           {/* KPI row */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -239,6 +241,8 @@ function CashReconciliation({ data, onOpen, canManage }: { data: PosDaySummary; 
     { label: 'Opening float', amountPaise: s.openingFloatPaise, kind: 'start' as const },
     { label: 'Cash sales', amountPaise: data.cashCollectedPaise ?? 0, kind: 'addition' as const },
     { label: 'Cash refunds', amountPaise: -(data.cashRefundedPaise ?? 0), kind: 'deduction' as const },
+    { label: 'Paid in', amountPaise: data.cashPaidInPaise ?? 0, kind: 'addition' as const },
+    { label: 'Paid out', amountPaise: -(data.cashPaidOutPaise ?? 0), kind: 'deduction' as const },
     { label: 'Expected in drawer', amountPaise: expected ?? 0, kind: 'total' as const },
   ];
   const variance = s.cashVariancePaise ?? 0;

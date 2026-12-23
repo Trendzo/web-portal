@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight,
@@ -10,10 +10,8 @@ import {
   Filter,
   Inbox,
   IndianRupee,
-  MoreHorizontal,
   RotateCcw,
   ShieldAlert,
-  ShoppingBag,
   SlidersHorizontal,
   Store,
   TrendingUp,
@@ -22,8 +20,8 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { retailerStatusMeta } from '@/lib/status';
-import type { AdminPayoutRow, AdminRetailerView, KycReverification, Store as StoreT } from '@/lib/types';
+import { verificationKindLabel, verificationStatusMeta, type VerificationCycle } from '@/lib/verification';
+import type { AdminPayoutRow, AdminRetailerView, Store as StoreT } from '@/lib/types';
 import { Page, PageHeader } from '@/components/ui/page';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -35,7 +33,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Avatar } from '@/components/ui/avatar';
@@ -45,16 +42,16 @@ import { cn } from '@/lib/cn';
  * Admin overview — single-pane operator console. The dark KPI card carries the
  * highest-attention metric (whichever queue currently demands action), the
  * chart shows recent marketplace activity, the right rail surfaces top
- * retailers, and the table lists latest applications with one-click triage
- * affordances.
+ * retailers, and the table lists the latest store verifications awaiting review.
  */
 export default function AdminDashboard() {
   const session = useAuth((s) => s.session);
   const admin = session?.kind === 'admin' ? session.admin : null;
 
+  // Verifications the retailer has submitted: the admin's review queue.
   const pendingRetailers = useQuery({
-    queryKey: ['admin', 'retailers', 'pending_approval'],
-    queryFn: () => api<AdminRetailerView[]>('/admin/retailers?status=pending_approval'),
+    queryKey: ['admin', 'compliance', 'kyc', 'submitted'],
+    queryFn: () => api<VerificationCycle[]>('/admin/compliance/kyc?status=submitted'),
   });
   const activeRetailers = useQuery({
     queryKey: ['admin', 'retailers', 'active'],
@@ -77,7 +74,7 @@ export default function AdminDashboard() {
     queryKey: ['admin', 'compliance', 'kyc', 'overdue'],
     // `overdue` is now a real status (a sweep sets it past dueAt), so ask the server for
     // it instead of re-deriving it client-side from dueAt.
-    queryFn: () => api<KycReverification[]>('/admin/compliance/kyc?status=overdue'),
+    queryFn: () => api<VerificationCycle[]>('/admin/compliance/kyc?status=overdue'),
   });
 
   const oldestRetailerAge = ageOfOldest(pendingRetailers.data, 'createdAt');
@@ -97,7 +94,7 @@ export default function AdminDashboard() {
   const activeRetailerCount = activeRetailers.data?.length;
   const activeStoreCount = activeStores.data?.length;
 
-  const topApplications = (pendingRetailers.data ?? []).slice(0, 6);
+  const topVerifications = (pendingRetailers.data ?? []).slice(0, 6);
 
   return (
     <Page>
@@ -110,12 +107,12 @@ export default function AdminDashboard() {
       <div className="grid gap-4 md:grid-cols-3 mb-4">
         <FeaturedKpi
           icon={<Inbox className="size-4" />}
-          label="Pending applications"
+          label="Verifications to review"
           value={pendingCount}
           loading={pendingRetailers.isLoading}
           deltaText={oldestRetailerAge ? `Oldest ${oldestRetailerAge}` : 'All clear'}
           deltaTone={oldestRetailerAge ? 'danger' : 'success'}
-          to="/admin/compliance?tab=applications"
+          to="/admin/compliance"
           cta="Review"
         />
         <FeaturedKpi
@@ -184,9 +181,9 @@ export default function AdminDashboard() {
       {/* §21 Cohorts (MOCK_DEPENDENCY: §21) */}
       <CohortsCard />
 
-      {/* Latest applications */}
-      <LatestApplicationsCard
-        items={topApplications}
+      {/* Latest verifications */}
+      <LatestVerificationsCard
+        items={topVerifications}
         loading={pendingRetailers.isLoading}
       />
     </Page>
@@ -412,7 +409,7 @@ function ChartCard({ series, className }: { series: { labels: string[]; data: Se
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
         <div>
           <h2 className="text-[15px] font-semibold text-ink">Retailer signups</h2>
-          <p className="text-[12.5px] text-ink-3">New retailer applications over the last 7 months.</p>
+          <p className="text-[12.5px] text-ink-3">Retailer signups over the last 7 months.</p>
         </div>
         <Segmented<'all' | 'active' | 'pending'>
           options={[
@@ -454,10 +451,10 @@ function TopRetailersCard({ retailers, loading }: { retailers: AdminRetailerView
         <ul className="space-y-3">
           {retailers.map((r) => (
             <li key={r.id} className="flex items-center gap-3">
-              <Avatar name={r.legalName} />
+              <Avatar name={r.legalName ?? r.phone} />
               <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-medium text-ink truncate">{r.legalName}</div>
-                <div className="text-[12px] text-ink-3 truncate">{r.email}</div>
+                <div className="text-[13.5px] font-medium text-ink truncate">{r.legalName ?? r.phone}</div>
+                <div className="text-[12px] text-ink-3 truncate">{r.email ?? ''}</div>
               </div>
               <Badge tone="success" nodot>Active</Badge>
             </li>
@@ -468,18 +465,12 @@ function TopRetailersCard({ retailers, loading }: { retailers: AdminRetailerView
   );
 }
 
-// ─── Latest applications ───
+// ─── Latest verifications ───
 
-function LatestApplicationsCard({
-  items,
-  loading,
-}: {
-  items: AdminRetailerView[];
-  loading: boolean;
-}) {
-  const [columns, setColumns] = useState<{ company: boolean; email: boolean; createdAt: boolean; status: boolean }>({
+function LatestVerificationsCard({ items, loading }: { items: VerificationCycle[]; loading: boolean }) {
+  const [columns, setColumns] = useState<{ company: boolean; kind: boolean; createdAt: boolean; status: boolean }>({
     company: true,
-    email: true,
+    kind: true,
     createdAt: true,
     status: true,
   });
@@ -488,8 +479,8 @@ function LatestApplicationsCard({
     <section className="surface-card overflow-hidden">
       <div className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between border-b border-line">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">Latest applications</h2>
-          <p className="text-[12.5px] text-ink-3">Retailers awaiting your review.</p>
+          <h2 className="text-[15px] font-semibold text-ink">Latest verifications</h2>
+          <p className="text-[12.5px] text-ink-3">Stores awaiting your review.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ColumnsMenu columns={columns} setColumns={setColumns} />
@@ -508,40 +499,39 @@ function LatestApplicationsCard({
             <Check className="size-5 text-success" />
           </div>
           <p className="text-[13.5px] font-medium text-ink">All caught up</p>
-          <p className="text-[12.5px] text-ink-3 mt-1">No retailers waiting for review.</p>
+          <p className="text-[12.5px] text-ink-3 mt-1">No verifications waiting for review.</p>
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr className="text-left text-[11.5px] uppercase tracking-wider text-ink-3 border-b border-line">
-                <th className="py-3 px-6 font-medium">App. ID</th>
-                {columns.company && <th className="py-3 font-medium">Company</th>}
-                {columns.email && <th className="py-3 font-medium">Email</th>}
+                <th className="py-3 px-6 font-medium">ID</th>
+                {columns.company && <th className="py-3 font-medium">Store</th>}
+                {columns.kind && <th className="py-3 font-medium">Type</th>}
                 {columns.createdAt && <th className="py-3 font-medium">Submitted</th>}
                 {columns.status && <th className="py-3 font-medium">Status</th>}
                 <th className="py-3 px-6 font-medium text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {items.map((r) => {
-                const meta = retailerStatusMeta(r.status);
+              {items.map((v) => {
+                const meta = verificationStatusMeta(v.status);
+                const name = v.storeName ?? v.storeId;
                 return (
-                  <tr key={r.id} className="text-[13px] hover:bg-bg-2 transition-colors">
-                    <td className="py-3.5 px-6 font-mono text-[12px] text-ink-2">#{r.id.slice(0, 8).toUpperCase()}</td>
+                  <tr key={v.id} className="text-[13px] hover:bg-bg-2 transition-colors">
+                    <td className="py-3.5 px-6 font-mono text-[12px] text-ink-2">#{v.id.slice(-8).toUpperCase()}</td>
                     {columns.company && (
                       <td className="py-3.5">
                         <div className="flex items-center gap-2.5">
-                          <Avatar name={r.legalName} size="sm" />
-                          <span className="font-medium text-ink truncate max-w-[200px]">{r.legalName}</span>
+                          <Avatar name={name} size="sm" />
+                          <span className="font-medium text-ink truncate max-w-[200px]">{name}</span>
                         </div>
                       </td>
                     )}
-                    {columns.email && (
-                      <td className="py-3.5 text-ink-2 truncate max-w-[220px]">{r.email}</td>
-                    )}
+                    {columns.kind && <td className="py-3.5 text-ink-2">{verificationKindLabel(v.kind)}</td>}
                     {columns.createdAt && (
-                      <td className="py-3.5 text-ink-3 whitespace-nowrap">{formatDate(r.createdAt)}</td>
+                      <td className="py-3.5 text-ink-3 whitespace-nowrap">{formatDate(v.submittedAt ?? v.createdAt)}</td>
                     )}
                     {columns.status && (
                       <td className="py-3.5">
@@ -549,7 +539,9 @@ function LatestApplicationsCard({
                       </td>
                     )}
                     <td className="py-3.5 px-6 text-right">
-                      <RowActions retailer={r} />
+                      <Link to={`/admin/compliance/${v.id}`} className="text-[12.5px] font-medium text-ink hover:underline">
+                        Review →
+                      </Link>
                     </td>
                   </tr>
                 );
@@ -562,39 +554,6 @@ function LatestApplicationsCard({
   );
 }
 
-function RowActions({ retailer }: { retailer: AdminRetailerView }) {
-  const navigate = useNavigate();
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Row actions"
-          className="grid size-8 place-items-center rounded-md text-ink-3 hover:bg-bg-3 hover:text-ink press"
-        >
-          <MoreHorizontal className="size-4" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[180px]">
-        <DropdownMenuLabel>{retailer.legalName.slice(0, 24)}</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => navigate('/admin/retailers')}>
-          <Inbox className="size-3.5 text-ink-3" />
-          <span>Review application</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate('/admin/retailers')}>
-          <Check className="size-3.5 text-success" />
-          <span>Approve</span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigator.clipboard.writeText(retailer.email)}>
-          <ShoppingBag className="size-3.5 text-ink-3" />
-          <span>Copy email</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 function ColumnsMenu<T extends Record<string, boolean>>({
   columns,
   setColumns,
@@ -604,7 +563,7 @@ function ColumnsMenu<T extends Record<string, boolean>>({
 }) {
   const labels: Record<string, string> = {
     company: 'Company',
-    email: 'Email',
+    kind: 'Type',
     createdAt: 'Submitted',
     status: 'Status',
   };
@@ -747,17 +706,17 @@ function buildActivitySeries(
   };
 }
 
-function exportCsv(items: AdminRetailerView[]) {
+function exportCsv(items: VerificationCycle[]) {
   const rows = [
-    ['App ID', 'Company', 'Email', 'Status', 'Submitted'],
-    ...items.map((r) => [r.id, r.legalName, r.email, r.status, r.createdAt]),
+    ['Verification ID', 'Store', 'Type', 'Status', 'Submitted'],
+    ...items.map((r) => [r.id, r.storeName ?? r.storeId, r.kind, r.status, r.submittedAt ?? r.createdAt]),
   ];
   const csv = rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `applications-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `verifications-${new Date().toISOString().slice(0, 10)}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

@@ -2,82 +2,83 @@ import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useBannerStack } from '@/lib/banners';
-import type { ComplianceFloorRow, KycReverification, Notification, RetailerProfile, Store } from '@/lib/types';
+import type { ComplianceFloorRow, Notification, RetailerMe, RetailerProfile, Store } from '@/lib/types';
 
+/**
+ * Verification banner, from the `/retailer/me` summary (shared cache, no extra request):
+ *  - unverified store → a non-blocking nudge (the app is fully usable for drafts meanwhile);
+ *  - changes requested → what to fix;
+ *  - verified store with a periodic document check open → due / overdue.
+ * Anything under review or finished clears it.
+ */
 export function useKycBanner() {
   const pushBanner = useBannerStack((s) => s.pushBanner);
   const clearByKind = useBannerStack((s) => s.clearByKind);
 
   const { data } = useQuery({
-    queryKey: ['retailer', 'kyc'],
-    queryFn: () => api<KycReverification | null>('/retailer/kyc'),
+    queryKey: ['retailer', 'me'],
+    queryFn: () => api<RetailerMe>('/retailer/me'),
   });
+  const v = data?.verification;
 
   useEffect(() => {
-    if (!data) {
-      clearByKind('kyc');
-      return;
-    }
-    const dueAt = new Date(data.dueAt).getTime();
-    const graceEndsAt = new Date(data.gracePeriodEndsAt).getTime();
-    const now = Date.now();
+    // One kyc banner at a time: drop the previous before deciding what (if anything) to show.
+    clearByKind('kyc');
+    if (!v || v.status === 'submitted' || v.status === 'approved' || (v.status === 'none' && v.verified)) return;
+    const cta = { label: 'Open verification', href: '/retailer/verification' };
+    const dueLabel = v.dueAt ? new Date(v.dueAt).toLocaleDateString() : null;
 
-    // Approved / submitted: nothing for the retailer to do right now.
-    if (data.status === 'approved' || data.status === 'submitted') {
-      clearByKind('kyc');
-      return;
-    }
-
-    const gracePassed = now > graceEndsAt;
-
-    // Sent back for changes. This fell through to clearByKind() before, so a rejected
-    // cycle raised NO banner at all — the retailer had no idea they had to act.
-    if (data.status === 'rejected') {
+    if (v.status === 'changes_requested') {
       pushBanner({
-        id: 'kyc-rejected',
+        id: 'kyc-changes-requested',
         kind: 'kyc',
-        tone: 'danger',
-        title: 'KYC documents need replacing',
-        body:
-          data.decisionReason ??
-          'Some documents were rejected. Re-upload the flagged ones and submit again.',
-        cta: { label: 'Fix KYC documents', href: '/retailer/kyc' },
+        tone: 'warning',
+        title: v.verified ? 'Documents need replacing' : 'Verification needs changes',
+        body: `The reviewer flagged ${v.flagged} item${v.flagged === 1 ? '' : 's'}. Fix them and submit again.`,
+        cta,
         dismissible: false,
         portal: 'retailer',
       });
       return;
     }
-
-    if (gracePassed || data.status === 'overdue') {
+    if (v.status === 'overdue') {
       pushBanner({
         id: 'kyc-overdue',
         kind: 'kyc',
         tone: 'danger',
-        title: 'KYC re-verification overdue',
-        body: 'Your store will auto-pause if documents are not submitted now.',
-        cta: { label: 'Open KYC checklist', href: '/retailer/kyc' },
+        title: 'Document re-verification overdue',
+        body: 'Your store will be paused if documents are not submitted now.',
+        cta,
         dismissible: false,
         portal: 'retailer',
       });
       return;
     }
-
-    // Any open pending cycle (admin-triggered or annual) gets a warning.
-    if (data.status === 'pending') {
+    if (v.verified) {
       pushBanner({
         id: 'kyc-due-soon',
         kind: 'kyc',
         tone: 'warning',
-        title: 'KYC re-verification required',
-        body: `Submit refreshed documents before ${new Date(dueAt).toLocaleDateString()} (grace ends ${new Date(graceEndsAt).toLocaleDateString()}).`,
-        cta: { label: 'Open KYC checklist', href: '/retailer/kyc' },
+        title: 'Document re-verification required',
+        body: dueLabel ? `Submit refreshed documents before ${dueLabel}.` : 'Submit refreshed documents.',
+        cta,
         dismissible: true,
         portal: 'retailer',
       });
       return;
     }
-    clearByKind('kyc');
-  }, [data, pushBanner, clearByKind]);
+    // Not verified yet: a nudge, never a block.
+    pushBanner({
+      id: 'kyc-unverified',
+      kind: 'kyc',
+      tone: 'info',
+      title: 'Verify your store to start selling',
+      body: 'You can keep adding products. Publishing and orders switch on once your details are verified.',
+      cta: { label: 'Verify store', href: '/retailer/verification' },
+      dismissible: true,
+      portal: 'retailer',
+    });
+  }, [v, pushBanner, clearByKind]);
 }
 
 export function useHolidayBanner() {

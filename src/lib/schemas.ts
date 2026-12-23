@@ -16,7 +16,7 @@ import { z } from 'zod';
 // onboarding / paused / suspended) while OMITTING 'closed' — so any owner-closed
 // account crashed the admin retailer page with "Malformed retailer payload".
 export const RetailerStatusSchema = z.enum([
-  'pending_approval',
+  'guest',
   'active',
   'terminated',
   'closed',
@@ -26,10 +26,9 @@ export const RetailerSubRoleSchema = z.enum(['owner', 'manager', 'staff']);
 
 export const AdminRetailerViewSchema = z.object({
   id: z.string(),
-  email: z.string(),
-  legalName: z.string(),
+  email: z.string().nullable(),
+  legalName: z.string().nullable(),
   phone: z.string(),
-  gstin: z.string(),
   status: RetailerStatusSchema,
   storeId: z.string().nullable(),
   subRole: RetailerSubRoleSchema,
@@ -37,6 +36,8 @@ export const AdminRetailerViewSchema = z.object({
   suspendReason: z.string().nullable().optional(),
   posBillingEnabled: z.boolean().optional(),
   posActivationPending: z.boolean().optional(),
+  storeVerifiedAt: z.string().nullable().optional(),
+  storeGstin: z.string().nullable().optional(),
 });
 
 export type AdminRetailerView = z.infer<typeof AdminRetailerViewSchema>;

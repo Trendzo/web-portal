@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowUpRight, ImageOff, Plus, Search } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
-import { canPublishProducts, deriveGate } from '@/lib/gate';
+import { canManageProducts, deriveGate } from '@/lib/gate';
 import { listingStatusMeta, formatPaise } from '@/lib/status';
 import { cn } from '@/lib/cn';
 import { LOW_STOCK_THRESHOLD, stockToneOf } from '@/lib/inventory';
@@ -50,7 +50,9 @@ export default function RetailerListings() {
     queryFn: () => api<MeResponse>('/retailer/me'),
   });
   const gate = deriveGate(me.data?.retailer, me.data?.store);
-  const canPublish = canPublishProducts(gate);
+  const canManage = canManageProducts(gate);
+  // Stock health and history come from the inventory API, which needs a verified store.
+  const hasInventory = gate.state === 'ready';
 
   const qc = useQueryClient();
   const bulkStatus = useMutation({
@@ -70,7 +72,7 @@ export default function RetailerListings() {
     // There is no /retailer/categories endpoint — this filter has been silently
     // failing. The catalog list is public and is what the wizard already uses.
     queryFn: () => api<Category[]>('/catalog/categories'),
-    enabled: canPublish,
+    enabled: canManage,
   });
 
   // The Health tab lets the operator edit the low-stock threshold; read the saved
@@ -78,7 +80,7 @@ export default function RetailerListings() {
   const invMeta = useQuery({
     queryKey: ['retailer', 'inventory', 'threshold'],
     queryFn: () => api<{ lowStockThreshold: number }>('/retailer/inventory?page=1&pageSize=1'),
-    enabled: canPublish,
+    enabled: hasInventory,
   });
   const threshold = invMeta.data?.lowStockThreshold ?? LOW_STOCK_THRESHOLD;
 
@@ -89,7 +91,7 @@ export default function RetailerListings() {
       if (status !== 'all') params.set('status', status);
       return api<Listing[]>(`/retailer/listings?${params}`);
     },
-    enabled: canPublish,
+    enabled: canManage,
   });
 
   const toggleStatus = useMutation({
@@ -195,7 +197,7 @@ export default function RetailerListings() {
           </>
         }
         actions={
-          canPublish ? (
+          canManage ? (
             <Button asChild variant="ink" caps iconLeft={<Plus className="size-3.5" />}>
               <Link to="/retailer/listings/new">New product</Link>
             </Button>
@@ -203,14 +205,14 @@ export default function RetailerListings() {
         }
       />
 
-      {!canPublish ? (
+      {!canManage ? (
         <GateNotice gate={gate} />
       ) : (
         <Tabs defaultValue="overview">
           <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="health">Health</TabsTrigger>
-            <TabsTrigger value="history">History</TabsTrigger>
+            {hasInventory && <TabsTrigger value="health">Health</TabsTrigger>}
+            {hasInventory && <TabsTrigger value="history">History</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="overview">

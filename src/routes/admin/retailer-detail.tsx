@@ -169,8 +169,8 @@ export default function AdminRetailerDetail() {
     <Page>
       <PageHeader
         kicker="Retailers"
-        title={r.legalName}
-        description={`${r.email} · ${r.phone}`}
+        title={r.legalName ?? r.phone}
+        description={`${r.email ?? 'no email'} · ${r.phone}`}
         actions={
           <div className="flex items-center gap-2">
             <Button asChild variant="ghost" size="sm" iconLeft={<ArrowLeft className="size-3.5" />}>
@@ -215,10 +215,11 @@ export default function AdminRetailerDetail() {
               <MetaList
                 cols={2}
                 items={[
-                  { label: 'Legal name', value: r.legalName },
-                  { label: 'Email', value: r.email },
+                  { label: 'Owner name', value: r.legalName ?? '—' },
+                  { label: 'Email', value: r.email ?? '—' },
                   { label: 'Phone', value: r.phone },
-                  { label: 'GSTIN', value: r.gstin, mono: true },
+                  { label: 'GSTIN', value: r.storeGstin ?? '—', mono: true },
+                  { label: 'Verification', value: r.storeVerifiedAt ? `Verified ${new Date(r.storeVerifiedAt).toLocaleDateString()}` : 'Not verified yet' },
                   { label: 'Sub-role', value: r.subRole.replace('_', ' ') },
                   { label: 'Joined', value: `${new Date(r.createdAt).toLocaleDateString()} · ${formatAge(r.createdAt)}` },
                 ]}
@@ -260,13 +261,13 @@ export default function AdminRetailerDetail() {
 
           <AccountsOnStoreCard retailerId={r.id} focusedAccountId={r.id} />
 
-          <PlatformFeeOverrideCard retailerId={r.id} retailerName={r.legalName} />
+          <PlatformFeeOverrideCard retailerId={r.id} retailerName={r.legalName ?? r.phone} />
 
-          <PayoutCadenceCard retailerId={r.id} retailerName={r.legalName} />
+          <PayoutCadenceCard retailerId={r.id} retailerName={r.legalName ?? r.phone} />
 
           <PosBillingCard
             retailerId={r.id}
-            retailerName={r.legalName}
+            retailerName={r.legalName ?? r.phone}
             hasStore={Boolean(r.storeId)}
             enabled={r.posBillingEnabled === true}
             pending={r.posActivationPending === true}
@@ -329,10 +330,9 @@ export default function AdminRetailerDetail() {
       <EditRetailerDialog
         retailer={{
           id: r.id,
-          legalName: r.legalName,
+          legalName: r.legalName ?? '',
           phone: r.phone,
-          email: r.email,
-          gstin: r.gstin,
+          email: r.email ?? '',
           subRole: r.subRole,
         }}
         open={editing}
@@ -650,7 +650,7 @@ function EditRetailerDialog({
   open,
   onClose,
 }: {
-  retailer: { id: string; legalName: string; phone: string; email: string; gstin: string; subRole: string };
+  retailer: { id: string; legalName: string; phone: string; email: string; subRole: string };
   open: boolean;
   onClose: () => void;
 }) {
@@ -658,7 +658,6 @@ function EditRetailerDialog({
   const [legalName, setLegalName] = useState(retailer.legalName);
   const [phone, setPhone] = useState(retailer.phone);
   const [email, setEmail] = useState(retailer.email);
-  const [gstin, setGstin] = useState(retailer.gstin);
   const [subRole, setSubRole] = useState(retailer.subRole);
 
   // Re-seed the form each time the dialog opens (or the underlying record changes).
@@ -667,9 +666,8 @@ function EditRetailerDialog({
     setLegalName(retailer.legalName);
     setPhone(retailer.phone);
     setEmail(retailer.email);
-    setGstin(retailer.gstin);
     setSubRole(retailer.subRole);
-  }, [open, retailer.legalName, retailer.phone, retailer.email, retailer.gstin, retailer.subRole]);
+  }, [open, retailer.legalName, retailer.phone, retailer.email, retailer.subRole]);
 
   const save = useMutation({
     mutationFn: () => {
@@ -677,7 +675,6 @@ function EditRetailerDialog({
       if (legalName.trim() !== retailer.legalName) body.legalName = legalName.trim();
       if (phone.trim() !== retailer.phone) body.phone = phone.trim();
       if (email.trim().toLowerCase() !== retailer.email) body.email = email.trim().toLowerCase();
-      if (gstin.trim().toUpperCase() !== retailer.gstin) body.gstin = gstin.trim().toUpperCase();
       if (subRole !== retailer.subRole) body.subRole = subRole;
       if (Object.keys(body).length === 0) throw new ApiError(400, 'no_changes', 'No changes to save');
       return api(`/admin/retailers/${retailer.id}`, { method: 'PATCH', body });
@@ -702,7 +699,7 @@ function EditRetailerDialog({
         </DialogHeader>
         <div className="space-y-3">
           <div>
-            <Label htmlFor="ret-legal">Legal name</Label>
+            <Label htmlFor="ret-legal">Owner name</Label>
             <Input id="ret-legal" value={legalName} onChange={(e) => setLegalName(e.target.value)} />
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -715,23 +712,18 @@ function EditRetailerDialog({
               <Input id="ret-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label htmlFor="ret-gstin">GSTIN</Label>
-              <Input id="ret-gstin" mono className="uppercase" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
-            </div>
+          {subRole !== 'owner' && (
             <div>
               <Label htmlFor="ret-subrole">Sub-role</Label>
               <Select value={subRole} onValueChange={setSubRole}>
                 <SelectTrigger id="ret-subrole"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="owner">owner</SelectItem>
                   <SelectItem value="manager">manager</SelectItem>
                   <SelectItem value="staff">staff</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-          </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

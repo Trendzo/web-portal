@@ -1,5 +1,4 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
@@ -33,7 +32,6 @@ export function PhoneOtpLogin({
   /** Prefill the national number — e.g. a signup that collided with this phone. */
   initialPhone?: string;
 }) {
-  const navigate = useNavigate();
   const otpClient = useOtp();
   const { ready, error: widgetError, otpLength: OTP_LENGTH, resendSeconds: RESEND_SECONDS } = otpClient;
 
@@ -117,18 +115,14 @@ export function PhoneOtpLogin({
 
   function handleBackendError(err: unknown) {
     if (err instanceof ApiError) {
-      const appId = (err.details as { applicationId?: string } | undefined)?.applicationId;
-      if (err.code === 'application_pending') {
-        navigate(`/retailer/application-status?id=${appId ?? ''}&status=pending`);
-        return;
-      }
-      if (err.code === 'application_rejected') {
-        navigate(`/retailer/application-status?id=${appId ?? ''}&status=rejected`);
-        return;
-      }
       if (err.code === 'invalid_credentials') {
+        // An unknown phone comes back with a signup token. The web has no signup: new
+        // retailers create their store in the Trendzo Studio app.
+        const signupToken = (err.details as { signupToken?: string } | undefined)?.signupToken;
         toast.error(
-          'No retailer account is linked to this phone number. Sign up, or sign in with email.',
+          signupToken
+            ? 'No account for this number. Sign up in the Trendzo Studio app.'
+            : 'No retailer account is linked to this phone number. Sign in with email instead.',
         );
         return;
       }
