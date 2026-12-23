@@ -1,56 +1,66 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, Check, ExternalLink, FileText, ImageIcon, X } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, FileText, ImageIcon, Pencil, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
-import { kycDocumentStatusMeta, kycReverificationStatusMeta, formatAge } from '@/lib/status';
-import type { KycReverification, RequiredDocumentType } from '@/lib/types';
+import { formatAge } from '@/lib/status';
+import {
+  formatFieldValue,
+  verificationDocStatusMeta,
+  verificationKindLabel,
+  verificationStatusMeta,
+  type FieldReview,
+  type VerificationCycle,
+} from '@/lib/verification';
 import { Page, PageHeader, SectionHeading } from '@/components/ui/page';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty } from '@/components/ui/empty';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MetaList } from '@/components/ui/meta-list';
 import { CopyableId } from '@/components/ui/copyable-id';
 import { ReasonActionDialog } from '@/components/admin/reason-action-dialog';
+import { VerificationDetailsDialog } from '@/components/admin/verification-details-dialog';
 import { PermissionGate } from '@/components/shell/PermissionGate';
 
-// Same canonical 5 the retailer-side renders, in the same order. Even if the
-// backend returns documents in a different order, the admin reviewer sees them
-// in the order the retailer was asked to upload them.
-const DOC_SLOTS: { kind: RequiredDocumentType; label: string }[] = [
-  { kind: 'gstin_certificate', label: 'GSTIN certificate' },
-  { kind: 'pan_card', label: 'PAN card' },
-  { kind: 'address_proof', label: 'Address proof' },
-  { kind: 'cancelled_cheque', label: 'Cancelled cheque' },
-  { kind: 'shop_act_license', label: 'Shop-act license' },
-];
+const isImageUrl = (url: string) => /\.(jpe?g|png|webp|gif)(\?|$)/i.test(url);
+const dayDiff = (iso: string) => Math.round((new Date(iso).getTime() - Date.now()) / 86_400_000);
 
-function isImageUrl(url: string): boolean {
-  return /\.(jpe?g|png|webp|gif)(\?|$)/i.test(url);
-}
+type Reviews = Record<string, FieldReview>;
 
+/**
+ * One verification cycle: the details a store submitted, its documents, and the reviewer's
+ * three outcomes. Approve (everything checks out), ask for changes (the retailer fixes ONLY
+ * what is flagged and resubmits) or decline (terminal; the retailer starts a fresh draft).
+ */
 export default function AdminComplianceDetail() {
   const { id } = useParams<{ id: string }>();
   const qc = useQueryClient();
-  const [rejecting, setRejecting] = useState(false);
+  const [dialog, setDialog] = useState<'changes' | 'decline' | 'edit' | null>(null);
   const [rejectDoc, setRejectDoc] = useState<{ docId: string; label: string } | null>(null);
+  const [reviews, setReviews] = useState<Reviews>({});
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['admin', 'compliance', id],
-    queryFn: () => api<KycReverification>(`/admin/compliance/kyc/${id}`),
+    queryFn: () => api<VerificationCycle>(`/admin/compliance/kyc/${id}`),
     enabled: Boolean(id),
   });
 
-  function refresh() {
-    void qc.invalidateQueries({ queryKey: ['admin', 'compliance', id] });
-    void qc.invalidateQueries({ queryKey: ['admin', 'compliance'] });
-  }
+  // The reviewer starts from whatever has already been recorded on the cycle.
+  useEffect(() => {
+    if (!data) return;
+    setReviews(Object.fromEntries(data.fields.flatMap((f) => (f.review ? [[f.key, f.review]] : []))));
+  }, [data]);
 
-  /** Review ONE document. This is what makes a partial rejection possible — the retailer
-   *  then only has to replace what actually failed. */
+  function refresh() {
+    void qc.invalidateQueries({ queryKey: ['admin', 'compliance'] });
+    void qc.invalidateQueries({ queryKey: ['admin', 'stores'] });
+  }
+  const onError = (e: unknown) => toast.error(e instanceof ApiError ? e.message : 'Action failed');
+
   const decideDoc = useMutation({
     mutationFn: ({ docId, decision, note }: { docId: string; decision: 'verified' | 'rejected'; note?: string }) =>
       api(`/admin/compliance/kyc/${id}/documents/${docId}/decide`, {
@@ -62,65 +72,82 @@ export default function AdminComplianceDetail() {
       setRejectDoc(null);
       refresh();
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Action failed'),
+    onError,
   });
 
   const decide = useMutation({
-    mutationFn: ({ decision, reason }: { decision: 'approved' | 'rejected'; reason?: string }) =>
-      api(`/admin/compliance/kyc/${id}/decide`, { method: 'POST', body: { decision, reason } }),
-    onSuccess: (_data, { decision }) => {
-      toast.success(decision === 'approved' ? 'KYC approved' : 'KYC sent back');
-      setRejecting(false);
+    mutationFn: (body: { decision: 'approved' | 'changes_requested' | 'rejected'; reason?: string; fieldReviews?: Reviews }) =>
+      api(`/admin/compliance/kyc/${id}/decide`, { method: 'POST', body }),
+    onSuccess: (_d, { decision }) => {
+      toast.success(
+        decision === 'approved' ? 'Verification approved' : decision === 'rejected' ? 'Verification declined' : 'Sent back for changes',
+      );
+      setDialog(null);
       refresh();
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Action failed'),
+    onError,
+  });
+
+  const saveDetails = useMutation({
+    mutationFn: (patch: Record<string, unknown>) =>
+      api(`/admin/compliance/kyc/${id}/details`, { method: 'PATCH', body: patch }),
+    onSuccess: () => {
+      toast.success('Details saved');
+      setDialog(null);
+      refresh();
+    },
+    onError,
   });
 
   if (isLoading) return <Page><Skeleton className="h-72" /></Page>;
   if (isError || !data) {
     return (
       <Page>
-        <PageHeader title="KYC cycle not found" />
-        <Empty kicker="Not found" title="No KYC re-verification matches this id." />
+        <PageHeader title="Verification not found" />
+        <Empty kicker="Not found" title="No verification matches this id." />
       </Page>
     );
   }
-  const meta = kycReverificationStatusMeta(data.status);
-  const dueIn = Math.round((new Date(data.dueAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  const graceIn = Math.round(
-    (new Date(data.gracePeriodEndsAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24),
-  );
 
-  // Index by kind so we iterate slot-first, then look up.
-  const docByKind = new Map(data.documents.map((d) => [d.kind, d]));
-  const submittedCount = data.documents.filter((d) => d.status !== 'missing').length;
-  const verifiedCount = data.documents.filter((d) => d.status === 'verified').length;
-  const rejectedCount = data.documents.filter((d) => d.status === 'rejected').length;
-  const missingCount = DOC_SLOTS.length - submittedCount;
-
-  // Documents are only reviewable while the cycle sits with the reviewer.
+  const meta = verificationStatusMeta(data.status);
+  const isInitial = data.kind === 'initial';
   const underReview = data.status === 'submitted';
-  // The cycle decision is DERIVED from the per-document review — approve requires every
-  // required doc verified; sending it back requires at least one rejected.
-  const allVerified = DOC_SLOTS.every(({ kind }) => docByKind.get(kind)?.status === 'verified');
-  const canApprove = underReview && allVerified;
-  const canSendBack = underReview && rejectedCount > 0;
+  // Details can be corrected by an admin any time before the cycle is decided.
+  const openForEdit = isInitial && ['pending', 'submitted', 'changes_requested'].includes(data.status);
+
+  const requiredDocs = data.documents.filter((d) => d.required);
+  const allDocsVerified = requiredDocs.every((d) => d.status === 'verified');
+  const rejectedDocs = data.documents.filter((d) => d.status === 'rejected').length;
+  const flaggedFields = Object.values(reviews).filter((r) => r.status === 'needs_change').length;
+  const canApprove = underReview && allDocsVerified && flaggedFields === 0;
+  const canSendBack = underReview && flaggedFields + rejectedDocs > 0;
+  const uploaded = data.documents.filter((d) => d.status !== 'missing').length;
+  const dueIn = data.dueAt ? dayDiff(data.dueAt) : null;
+
+  const setReview = (key: string, review: FieldReview | null) =>
+    setReviews((r) => {
+      const next = { ...r };
+      if (review) next[key] = review;
+      else delete next[key];
+      return next;
+    });
 
   return (
     <Page>
       <PageHeader
         kicker="Compliance"
-        title={data.storeName ?? 'KYC re-verification'}
+        title={data.storeName ?? 'Store verification'}
         description={
           <span className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3">
-            {data.storeId && <CopyableId value={data.storeId} label="store id" />}
+            <CopyableId value={data.storeId} label="store id" />
             <span className="text-ink-4">·</span>
-            <span>Cycle {data.id}</span>
-            <span className="text-ink-4">·</span>
-            <span>
-              Due {new Date(data.dueAt).toLocaleDateString()} ·{' '}
-              {dueIn < 0 ? `${-dueIn} days overdue` : `in ${dueIn} days`}
-            </span>
+            <span>{verificationKindLabel(data.kind)}</span>
+            {data.dueAt && (
+              <>
+                <span className="text-ink-4">·</span>
+                <span>Due {new Date(data.dueAt).toLocaleDateString()}</span>
+              </>
+            )}
           </span>
         }
         actions={
@@ -132,208 +159,270 @@ export default function AdminComplianceDetail() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Badge tone={meta.tone}>{meta.label}</Badge>
-        <Badge tone={dueIn < 0 ? 'danger' : dueIn < 7 ? 'warning' : 'neutral'} flat>
-          {dueIn < 0 ? `${-dueIn} days overdue` : `Due in ${dueIn} days`}
-        </Badge>
-        <Badge tone="neutral" flat>
-          Grace ends in {graceIn}d
-        </Badge>
+        {dueIn !== null && (
+          <Badge tone={dueIn < 0 ? 'danger' : dueIn < 7 ? 'warning' : 'neutral'} flat>
+            {dueIn < 0 ? `${-dueIn} days overdue` : `Due in ${dueIn} days`}
+          </Badge>
+        )}
+        {isInitial && data.storeVerified && <Badge tone="success" flat>Store verified</Badge>}
       </div>
 
       <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <StatTile label="Required" value={DOC_SLOTS.length} />
-        <StatTile label="Uploaded" value={submittedCount} tone={submittedCount > 0 ? 'info' : 'neutral'} />
-        <StatTile label="Verified" value={verifiedCount} tone={verifiedCount > 0 ? 'success' : 'neutral'} />
+        <StatTile label="Documents required" value={requiredDocs.length} />
+        <StatTile label="Uploaded" value={uploaded} tone={uploaded > 0 ? 'info' : 'neutral'} />
+        <StatTile label="Verified" value={data.documents.filter((d) => d.status === 'verified').length} tone="success" />
         <StatTile
-          label={rejectedCount > 0 ? 'Rejected' : 'Missing'}
-          value={rejectedCount > 0 ? rejectedCount : missingCount}
-          tone={rejectedCount > 0 ? 'danger' : missingCount > 0 ? 'warning' : 'neutral'}
+          label="Needs fixing"
+          value={rejectedDocs + flaggedFields}
+          tone={rejectedDocs + flaggedFields > 0 ? 'danger' : 'neutral'}
         />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardContent className="p-6">
-            <SectionHeading kicker="Documents" title="Submitted by retailer" />
-            <p className="mt-1 text-[12.5px] text-ink-3">
-              {underReview
-                ? 'Review each document individually. Reject the ones that need replacing — the retailer only re-uploads those.'
-                : 'This cycle is not under review, so documents cannot be actioned.'}
-            </p>
-            <ul className="mt-4 space-y-2">
-              {DOC_SLOTS.map(({ kind, label }) => {
-                const d = docByKind.get(kind);
-                const fileUrl = d?.fileUrl ?? null;
-                const status = d?.status ?? 'missing';
-                const docMeta = kycDocumentStatusMeta(status);
-                const previewable = fileUrl && isImageUrl(fileUrl);
-                const actionable = underReview && !!d && status !== 'missing';
-                const busy = decideDoc.isPending && decideDoc.variables?.docId === d?.id;
-                return (
-                  <li
-                    key={kind}
-                    className="flex items-start justify-between gap-3 rounded-lg border border-line bg-bg px-4 py-3"
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                      {previewable ? (
-                        <a
-                          href={fileUrl!}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="size-14 shrink-0 overflow-hidden rounded-md border border-line bg-bg-2"
-                        >
-                          <img
-                            src={fileUrl!}
-                            alt={label}
-                            className="size-full object-cover transition-transform hover:scale-105"
-                          />
-                        </a>
-                      ) : (
-                        <span className="flex size-14 shrink-0 items-center justify-center rounded-md border border-line bg-bg-2 text-ink-3">
-                          {fileUrl ? <FileText className="size-5" /> : <ImageIcon className="size-5 opacity-30" />}
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[13.5px] font-medium text-ink">{label}</div>
-                        <div className="mt-0.5 text-[11.5px] text-ink-3">
-                          {d?.uploadedAt ? `Uploaded ${formatAge(d.uploadedAt)}` : 'Not uploaded'}
-                        </div>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                          <Badge tone={docMeta.tone}>{docMeta.label}</Badge>
-                          {d?.reviewedAt && (
-                            <span className="text-[11px] text-ink-4">
-                              reviewed {formatAge(d.reviewedAt)}
-                            </span>
+        <div className="space-y-6 lg:col-span-2">
+          {isInitial && (
+            <Card>
+              <CardContent className="p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <SectionHeading kicker="Details" title="Submitted by retailer" />
+                    <p className="mt-1 text-[12.5px] text-ink-3">
+                      {underReview
+                        ? 'Mark each detail as correct or flag it. The retailer can only edit what you flag.'
+                        : 'Details are reviewable once the retailer submits.'}
+                    </p>
+                  </div>
+                  {openForEdit && (
+                    <PermissionGate action="kyc.decide">
+                      <Button variant="outline" size="sm" iconLeft={<Pencil className="size-3.5" />} onClick={() => setDialog('edit')}>
+                        Edit on their behalf
+                      </Button>
+                    </PermissionGate>
+                  )}
+                </div>
+                <ul className="mt-4 space-y-2">
+                  {data.fields.map((f) => {
+                    const review = reviews[f.key];
+                    const flagged = review?.status === 'needs_change';
+                    return (
+                      <li key={f.key} className={`rounded-lg border px-4 py-3 ${flagged ? 'border-danger/40 bg-danger/5' : 'border-line bg-bg'}`}>
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="kicker">{f.label}</div>
+                            <div className="mt-0.5 break-words text-[13.5px] text-ink">{formatFieldValue(f.key, f.value)}</div>
+                          </div>
+                          {underReview && (
+                            <PermissionGate action="kyc.decide">
+                              <div className="flex shrink-0 gap-1.5">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  iconLeft={<Check className="size-3.5" />}
+                                  className={review?.status === 'ok' ? 'border-success/40 bg-success/5 text-success' : ''}
+                                  onClick={() => setReview(f.key, review?.status === 'ok' ? null : { status: 'ok' })}
+                                >
+                                  Correct
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  iconLeft={<X className="size-3.5" />}
+                                  className={flagged ? 'border-danger/40 bg-danger/5 text-danger' : ''}
+                                  onClick={() => setReview(f.key, flagged ? null : { status: 'needs_change', note: '' })}
+                                >
+                                  Flag
+                                </Button>
+                              </div>
+                            </PermissionGate>
                           )}
                         </div>
-                        {d?.reviewerNote && (
-                          <p className="mt-1.5 rounded-md border border-danger/30 bg-danger/5 px-2 py-1 text-[12px] text-danger">
-                            {d.reviewerNote}
-                          </p>
+                        {flagged && underReview && (
+                          <Input
+                            className="mt-2"
+                            placeholder="What should the retailer fix?"
+                            value={review?.note ?? ''}
+                            onChange={(e) => setReview(f.key, { status: 'needs_change', note: e.target.value })}
+                          />
+                        )}
+                        {!underReview && review?.status === 'needs_change' && review.note && (
+                          <p className="mt-1.5 text-[12px] text-danger">{review.note}</p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardContent className="p-6">
+              <SectionHeading kicker="Documents" title="Submitted by retailer" />
+              <p className="mt-1 text-[12.5px] text-ink-3">
+                {underReview
+                  ? 'Review each document individually. Reject the ones that need replacing; the retailer only re-uploads those.'
+                  : 'This verification is not under review, so documents cannot be actioned.'}
+              </p>
+              <ul className="mt-4 space-y-2">
+                {data.documents.map((d) => {
+                  const previewable = d.fileUrl && isImageUrl(d.fileUrl);
+                  const docMeta = verificationDocStatusMeta(d.status);
+                  const actionable = underReview && d.id !== null && d.status !== 'missing';
+                  const busy = decideDoc.isPending && decideDoc.variables?.docId === d.id;
+                  return (
+                    <li key={d.kind} className="flex items-start justify-between gap-3 rounded-lg border border-line bg-bg px-4 py-3">
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        {previewable ? (
+                          <a href={d.fileUrl!} target="_blank" rel="noreferrer" className="size-14 shrink-0 overflow-hidden rounded-md border border-line bg-bg-2">
+                            <img src={d.fileUrl!} alt={d.label} className="size-full object-cover transition-transform hover:scale-105" />
+                          </a>
+                        ) : (
+                          <span className="flex size-14 shrink-0 items-center justify-center rounded-md border border-line bg-bg-2 text-ink-3">
+                            {d.fileUrl ? <FileText className="size-5" /> : <ImageIcon className="size-5 opacity-30" />}
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[13.5px] font-medium text-ink">
+                            {d.label}
+                            {!d.required && <span className="ml-1.5 text-[11px] font-normal text-ink-4">optional</span>}
+                          </div>
+                          <div className="mt-0.5 text-[11.5px] text-ink-3">
+                            {d.uploadedAt ? `Uploaded ${formatAge(d.uploadedAt)}` : 'Not uploaded'}
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            <Badge tone={docMeta.tone}>{docMeta.label}</Badge>
+                            {d.reviewedAt && <span className="text-[11px] text-ink-4">reviewed {formatAge(d.reviewedAt)}</span>}
+                          </div>
+                          {d.reviewerNote && (
+                            <p className="mt-1.5 rounded-md border border-danger/30 bg-danger/5 px-2 py-1 text-[12px] text-danger">{d.reviewerNote}</p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {d.fileUrl && (
+                          <Button asChild variant="outline" size="sm" iconRight={<ExternalLink className="size-3.5" />}>
+                            <a href={d.fileUrl} target="_blank" rel="noreferrer">View</a>
+                          </Button>
+                        )}
+                        {actionable && (
+                          <PermissionGate action="kyc.decide">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              loading={busy && decideDoc.variables?.decision === 'verified'}
+                              disabled={d.status === 'verified' || decideDoc.isPending}
+                              iconLeft={<Check className="size-3.5" />}
+                              className="border-success/40 text-success hover:bg-success/5"
+                              onClick={() => decideDoc.mutate({ docId: d.id!, decision: 'verified' })}
+                            >
+                              Verify
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={d.status === 'rejected' || decideDoc.isPending}
+                              iconLeft={<X className="size-3.5" />}
+                              className="border-danger/40 text-danger hover:bg-danger/5"
+                              onClick={() => setRejectDoc({ docId: d.id!, label: d.label })}
+                            >
+                              Reject
+                            </Button>
+                          </PermissionGate>
                         )}
                       </div>
-                    </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardContent>
+          </Card>
+        </div>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {fileUrl && (
-                        <Button
-                          asChild
-                          variant="outline"
-                          size="sm"
-                          iconRight={<ExternalLink className="size-3.5" />}
-                        >
-                          <a href={fileUrl} target="_blank" rel="noreferrer">View</a>
-                        </Button>
-                      )}
-                      {actionable && (
-                        <PermissionGate action="kyc.decide">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            loading={busy && decideDoc.variables?.decision === 'verified'}
-                            disabled={status === 'verified' || decideDoc.isPending}
-                            iconLeft={<Check className="size-3.5" />}
-                            className="text-success border-success/40 hover:bg-success/5"
-                            onClick={() => decideDoc.mutate({ docId: d!.id, decision: 'verified' })}
-                          >
-                            Verify
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={status === 'rejected' || decideDoc.isPending}
-                            iconLeft={<X className="size-3.5" />}
-                            className="text-danger border-danger/40 hover:bg-danger/5"
-                            onClick={() => setRejectDoc({ docId: d!.id, label })}
-                          >
-                            Reject
-                          </Button>
-                        </PermissionGate>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </CardContent>
-        </Card>
-
-        <Card>
+        <Card className="h-fit">
           <CardContent className="p-6">
-            <SectionHeading kicker="Decision" title="Approve or send back" />
+            <SectionHeading kicker="Decision" title="Approve, send back or decline" />
             <MetaList
               cols={1}
               items={[
                 { label: 'Submitted', value: data.submittedAt ? formatAge(data.submittedAt) : '—' },
                 { label: 'Last verified', value: data.lastVerifiedAt ? formatAge(data.lastVerifiedAt) : '—' },
                 { label: 'Decided', value: data.decidedAt ? formatAge(data.decidedAt) : '—' },
+                ...(data.retailerNote ? [{ label: 'Retailer note', value: data.retailerNote }] : []),
                 ...(data.decisionReason ? [{ label: 'Last decision note', value: data.decisionReason }] : []),
               ]}
             />
             <PermissionGate action="kyc.decide">
-              <div className="mt-6 flex flex-wrap gap-2">
+              <div className="mt-6 flex flex-col gap-2">
                 <Button
                   variant="accent"
                   loading={decide.isPending && decide.variables?.decision === 'approved'}
                   disabled={!canApprove || decide.isPending}
                   title={
-                    !underReview
-                      ? 'The retailer has not submitted this cycle for review.'
-                      : !allVerified
-                        ? 'Verify every required document first.'
-                        : undefined
+                    !underReview ? 'The retailer has not submitted this for review.'
+                    : !allDocsVerified ? 'Verify every required document first.'
+                    : flaggedFields > 0 ? 'Unflag the details you flagged, or send it back.'
+                    : undefined
                   }
                   onClick={() => decide.mutate({ decision: 'approved' })}
                 >
-                  Approve re-verification
+                  {isInitial ? 'Approve and verify store' : 'Approve renewal'}
                 </Button>
                 <Button
                   variant="outline"
-                  className="text-danger border-danger/40 hover:bg-danger/5"
                   disabled={!canSendBack || decide.isPending}
-                  title={
-                    !underReview
-                      ? 'The retailer has not submitted this cycle for review.'
-                      : rejectedCount === 0
-                        ? 'Reject at least one document so the retailer knows what to fix.'
-                        : undefined
-                  }
-                  onClick={() => setRejecting(true)}
+                  title={!canSendBack ? 'Flag a detail or reject a document so the retailer knows what to fix.' : undefined}
+                  onClick={() => setDialog('changes')}
                 >
-                  Send back
+                  Send back for changes
                 </Button>
+                {isInitial && (
+                  <Button
+                    variant="outline"
+                    className="border-danger/40 text-danger hover:bg-danger/5"
+                    disabled={!underReview || decide.isPending}
+                    onClick={() => setDialog('decline')}
+                  >
+                    Decline
+                  </Button>
+                )}
               </div>
             </PermissionGate>
             {!underReview && (
               <p className="mt-3 text-[11.5px] text-ink-3">
                 {data.status === 'approved' || data.status === 'rejected'
-                  ? 'This cycle has been decided.'
-                  : 'Waiting for the retailer to upload and submit their documents.'}
-              </p>
-            )}
-            {underReview && !allVerified && rejectedCount === 0 && (
-              <p className="mt-3 text-[11.5px] text-warning">
-                Review each document above — verify the good ones, reject the ones that need replacing.
+                  ? 'This verification has been decided.'
+                  : 'Waiting for the retailer to complete and submit.'}
               </p>
             )}
           </CardContent>
         </Card>
       </div>
 
-      {/* Cycle-level send-back. The rejected documents already carry their own notes; this
-          is the covering message for the whole cycle. */}
       <ReasonActionDialog
-        open={rejecting}
+        open={dialog === 'changes'}
         title="Send back for changes?"
-        description={`${rejectedCount} document${rejectedCount === 1 ? '' : 's'} will be sent back. The retailer re-uploads only those and re-submits — nothing else is discarded.`}
+        description={`${flaggedFields} detail${flaggedFields === 1 ? '' : 's'} and ${rejectedDocs} document${rejectedDocs === 1 ? '' : 's'} are flagged. The retailer fixes only those and resubmits; nothing else is discarded.`}
         confirmLabel="Send back"
+        loading={decide.isPending}
+        onClose={() => setDialog(null)}
+        onConfirm={(reason) =>
+          decide.mutate({
+            decision: 'changes_requested',
+            reason,
+            fieldReviews: Object.fromEntries(Object.entries(reviews).filter(([, r]) => r.status === 'needs_change' || r.note)),
+          })
+        }
+      />
+      <ReasonActionDialog
+        open={dialog === 'decline'}
+        title="Decline this verification?"
+        description="This closes the verification. The retailer sees your reason and starts a fresh draft pre-filled with what they entered."
+        confirmLabel="Decline"
         danger
         loading={decide.isPending}
-        onClose={() => setRejecting(false)}
+        onClose={() => setDialog(null)}
         onConfirm={(reason) => decide.mutate({ decision: 'rejected', reason })}
       />
-
-      {/* Per-document rejection — the note tells the retailer what's wrong with THIS file. */}
       <ReasonActionDialog
         open={rejectDoc !== null}
         title={`Reject ${rejectDoc?.label ?? 'document'}?`}
@@ -342,23 +431,20 @@ export default function AdminComplianceDetail() {
         danger
         loading={decideDoc.isPending}
         onClose={() => setRejectDoc(null)}
-        onConfirm={(note) =>
-          rejectDoc && decideDoc.mutate({ docId: rejectDoc.docId, decision: 'rejected', note })
-        }
+        onConfirm={(note) => rejectDoc && decideDoc.mutate({ docId: rejectDoc.docId, decision: 'rejected', note })}
+      />
+      <VerificationDetailsDialog
+        open={dialog === 'edit'}
+        fields={data.fields}
+        loading={saveDetails.isPending}
+        onClose={() => setDialog(null)}
+        onSave={(patch) => (Object.keys(patch).length ? saveDetails.mutate(patch) : setDialog(null))}
       />
     </Page>
   );
 }
 
-function StatTile({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: number;
-  tone?: 'success' | 'warning' | 'danger' | 'info' | 'neutral';
-}) {
+function StatTile({ label, value, tone }: { label: string; value: number; tone?: 'success' | 'warning' | 'danger' | 'info' | 'neutral' }) {
   const toneCls =
     tone === 'success' ? 'border-success/30 bg-success-soft/40 text-success-strong'
     : tone === 'warning' ? 'border-warning/30 bg-warning-soft/40 text-warning'
@@ -368,7 +454,7 @@ function StatTile({
   return (
     <div className={`rounded-lg border px-3 py-2 ${toneCls}`}>
       <div className="kicker">{label}</div>
-      <div className="mt-0.5 font-mono tabular-nums text-[20px] leading-none">{value}</div>
+      <div className="mt-0.5 font-mono text-[20px] leading-none tabular-nums">{value}</div>
     </div>
   );
 }

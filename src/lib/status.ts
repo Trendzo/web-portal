@@ -2,7 +2,6 @@ import type {
   AccountDeletionStatus,
   ThemeDraft,
   ActorType,
-  ApplicationStatus,
   ChangeRequestStatus,
   ClubbingDefault,
   CollectionKind,
@@ -14,8 +13,6 @@ import type {
   EnforcementStep,
   IssueDecision,
   IssueStatus,
-  KycDocumentStatus,
-  KycReverificationStatus,
   ListingStatus,
   Mechanism,
   OrderGroupStatus,
@@ -86,8 +83,8 @@ export function consumerStatusMeta(s: ConsumerStatus): { label: string; tone: To
 
 export function retailerStatusMeta(s: RetailerStatus): { label: string; tone: Tone } {
   switch (s) {
-    case 'pending_approval':
-      return { label: 'Pending approval', tone: 'warning' };
+    case 'guest':
+      return { label: 'Guest', tone: 'neutral' };
     case 'active':
       return { label: 'Active', tone: 'success' };
     case 'terminated':
@@ -473,53 +470,6 @@ export function heldItemDispositionLabel(d: 'returned_to_consumer' | 'redelivere
       return 'Restocked';
     case 'written_off':
       return 'Written off';
-  }
-}
-
-// ─── §2 Onboarding ───
-
-export function applicationStatusMeta(s: ApplicationStatus): { label: string; tone: Tone } {
-  switch (s) {
-    case 'pending':
-      return { label: 'Pending review', tone: 'warning' };
-    case 'docs_requested':
-      return { label: 'Docs requested', tone: 'warning' };
-    case 'approved':
-      return { label: 'Approved', tone: 'success' };
-    case 'rejected':
-      return { label: 'Rejected', tone: 'danger' };
-  }
-}
-
-// ─── §3 KYC & Compliance ───
-
-export function kycReverificationStatusMeta(s: KycReverificationStatus): { label: string; tone: Tone } {
-  switch (s) {
-    case 'pending':
-      return { label: 'Pending', tone: 'warning' };
-    case 'submitted':
-      return { label: 'Submitted', tone: 'info' };
-    case 'approved':
-      return { label: 'Approved', tone: 'success' };
-    case 'rejected':
-      return { label: 'Rejected', tone: 'danger' };
-    case 'overdue':
-      return { label: 'Overdue', tone: 'danger' };
-  }
-}
-
-/** Per-document review state. Exhaustive switch (no default) so a new document status
- *  fails to compile rather than silently rendering as a grey chip. */
-export function kycDocumentStatusMeta(s: KycDocumentStatus): { label: string; tone: Tone } {
-  switch (s) {
-    case 'missing':
-      return { label: 'Not uploaded', tone: 'neutral' };
-    case 'pending_review':
-      return { label: 'Pending review', tone: 'warning' };
-    case 'verified':
-      return { label: 'Verified', tone: 'success' };
-    case 'rejected':
-      return { label: 'Rejected', tone: 'danger' };
   }
 }
 

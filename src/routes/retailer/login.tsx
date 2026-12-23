@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Clock } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
@@ -73,18 +73,6 @@ export default function RetailerLogin() {
       });
       await finishLogin(token, retailer);
     } catch (e) {
-      if (e instanceof ApiError) {
-        const appId = (e.details as { applicationId?: string } | undefined)?.applicationId;
-        const emailParam = encodeURIComponent(values.email);
-        if (e.code === 'application_pending') {
-          navigate(`/retailer/application-status?id=${appId ?? ''}&status=pending&email=${emailParam}`);
-          return;
-        }
-        if (e.code === 'application_rejected') {
-          navigate(`/retailer/application-status?id=${appId ?? ''}&status=rejected&email=${emailParam}`);
-          return;
-        }
-      }
       const code = e instanceof ApiError ? e.code : '';
       toast.error(
         code === 'invalid_credentials'
@@ -102,19 +90,12 @@ export default function RetailerLogin() {
       title="Sign in to your store"
       blurb="Manage your storefront, product listings, stock levels and promotions."
       highlights={[
-        'Track your store approval status at a glance.',
+        'Track your store verification status at a glance.',
         'Add products in minutes — name, photos, variants, price, stock.',
         'Update inventory directly when stock counts change.',
         'Run promotions for your own catalogue (offers available now).',
       ]}
-      footer={
-        <>
-          Don't have an account?{' '}
-          <Link to="/retailer/signup" className="font-medium text-accent hover:underline underline-offset-2">
-            Create one
-          </Link>
-        </>
-      }
+      footer={<>New here? Create your store in the Trendzo Studio app, then sign in here with the same phone number.</>}
     >
       <div className="space-y-4">
         {expired && (

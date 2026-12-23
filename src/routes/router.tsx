@@ -59,10 +59,8 @@ import RetailerIssues from './retailer/issues';
 import RetailerStaff from './retailer/staff';
 import RetailerStaffDetail from './retailer/staff-detail';
 import AdminIdentityHub from './admin/identity-hub';
-import AdminApplicationsDetail from './admin/applications-detail';
 import AdminRetailerDetail from './admin/retailer-detail';
-import RetailerApplication from './retailer/application';
-import RetailerApplicationStatus from './retailer/application-status';
+import RetailerVerification from './retailer/verification';
 import RetailerChangeRequests from './retailer/change-requests';
 import AdminComplianceHub from './admin/compliance-hub';
 import AdminComplianceDetail from './admin/compliance-detail';
@@ -197,8 +195,7 @@ export const router = createBrowserRouter([
       { path: 'retailers/:id/stores/:storeId/held-items', element: <StoreFulfilmentRedirect tab="held" /> },
       { path: 'retailers/:id/stores/:storeId/promotions', element: <AdminStorePromotions /> },
       { path: 'retailers/:id/stores/:storeId/promotions/:promoId/vouchers', element: <AdminStoreVoucherBatch /> },
-      { path: 'applications', element: <Navigate to="/admin/compliance?tab=applications" replace /> },
-      { path: 'applications/:id', element: <AdminApplicationsDetail /> },
+      { path: 'applications', element: <Navigate to="/admin/compliance" replace /> },
       { path: 'listings', element: <AdminListingsSearch /> },
       { path: 'collections', element: <AdminCollections /> },
       { path: 'collections/:id', element: <AdminCollectionDetail /> },
@@ -308,11 +305,7 @@ export const router = createBrowserRouter([
   },
 
   // Retailer
-  // /retailer/signup retained as alias for backward-compat; both render the
-  // doc-aligned Application form (signup.tsx removed during §2 cleanup).
-  { path: '/retailer/signup', element: <RetailerApplication /> },
-  { path: '/retailer/application', element: <RetailerApplication /> },
-  { path: '/retailer/application-status', element: <RetailerApplicationStatus /> },
+  // Signup is app-only (phone OTP in the Trendzo Studio app); the web has login + verification.
   { path: '/retailer/login', element: <RetailerLogin /> },
   // The delivery-agent web surface was retired — drivers are now a standalone identity
   // served by the dedicated driver app (backend `/driver/*`).
@@ -371,7 +364,8 @@ export const router = createBrowserRouter([
       { path: 'disputes', element: <RetailerIssues /> },
       { path: 'staff', element: <RetailerStaff /> },
       { path: 'staff/:id', element: <RetailerStaffDetail /> },
-      { path: 'kyc', element: <Navigate to="/retailer/store/kyc" replace /> },
+      { path: 'verification', element: <RetailerVerification /> },
+      { path: 'kyc', element: <Navigate to="/retailer/verification" replace /> },
       { path: 'change-requests', element: <RetailerChangeRequests /> },
       { path: 'holiday-calendar', element: <RetailerHolidayCalendar /> },
       { path: 'notification-prefs', element: <RetailerNotificationPrefs /> },

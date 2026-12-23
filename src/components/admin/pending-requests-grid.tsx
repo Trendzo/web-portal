@@ -1,26 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Check, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatAge } from '@/lib/status';
-import type {
-  Application,
-  ApplicationDocumentKind,
-  ChangeRequest,
-  KycReverification,
-  PolicyEnforcementAction,
-} from '@/lib/types';
+import type { ChangeRequest, PolicyEnforcementAction } from '@/lib/types';
+import { verificationKindLabel, type VerificationCycle } from '@/lib/verification';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
-import { RejectApplicationDialog } from '@/components/admin/reject-application-dialog';
 
 /** One request type the operator can triage from the Stores → Pending Requests view. */
-type RequestKind = 'application' | 'change' | 'kyc' | 'policy' | 'appeal';
+type RequestKind = 'change' | 'kyc' | 'policy' | 'appeal';
 
 /** GET /admin/stores/appeals/pending — appeal threads whose latest message is the retailer's. */
 type AppealQueueRow = {
@@ -65,15 +59,10 @@ function fieldLabel(f: ChangeRequest['field']): string {
  * a total `count`. Shared (by query key) with the individual compliance panels
  * and the Stores "Pending Requests" button badge — one fetch per source, counts
  * always agree. Excludes data-export / account-deletion compliance items; this
- * surface is scoped to store/retailer *requests* (applications, verified-field
- * change requests, re-KYC, policy breaches, and suspend/terminate appeals awaiting a reply).
+ * surface is scoped to store/retailer *requests* (verifications awaiting review, verified-field
+ * change requests, policy breaches, and suspend/terminate appeals awaiting a reply).
  */
 export function usePendingRequests(storeId?: string) {
-  const apps = useQuery({
-    queryKey: ['admin', 'applications', 'pending'],
-    queryFn: () => api<Application[]>('/admin/applications?limit=50&status=pending'),
-    staleTime: STALE_MS,
-  });
   const changes = useQuery({
     queryKey: ['admin', 'change-requests', 'pending'],
     queryFn: () => api<ChangeRequest[]>('/admin/compliance/change-requests?status=pending'),
@@ -84,7 +73,7 @@ export function usePendingRequests(storeId?: string) {
     // Only cycles the retailer has SUBMITTED are an admin task. `pending`/`overdue` are
     // waiting on the retailer, and decided ones are done — the endpoint used to return
     // every cycle that ever existed, which is why an approved one sat here forever.
-    queryFn: () => api<KycReverification[]>('/admin/compliance/kyc?status=submitted'),
+    queryFn: () => api<VerificationCycle[]>('/admin/compliance/kyc?status=submitted'),
     staleTime: STALE_MS,
   });
   const appeals = useQuery({
@@ -106,19 +95,6 @@ export function usePendingRequests(storeId?: string) {
 
   const items = useMemo<NormalizedRequest[]>(() => {
     const out: NormalizedRequest[] = [];
-    // Applications are pre-store (no storeId), so they only belong on the
-    // platform-wide view — skip them when scoped to a single store.
-    for (const a of storeId ? [] : apps.data ?? []) {
-      out.push({
-        kind: 'application',
-        id: a.id,
-        title: a.legalName,
-        subtitle: `${a.email} · ${a.gstin}`,
-        age: `Submitted ${formatAge(a.submittedAt)} · ${a.documentsCount}/5 docs`,
-        badge: { label: 'New store', tone: 'info' },
-        detailHref: `/admin/applications/${a.id}`,
-      });
-    }
     // Stores that already have a pending account closure/reopen request — their
     // conversation belongs to THAT request (its detail page embeds the thread), so
     // we suppress the redundant standalone Appeal card for the same store below.
@@ -153,10 +129,10 @@ export function usePendingRequests(storeId?: string) {
       out.push({
         kind: 'kyc',
         id: k.id,
-        title: k.storeName ?? `Store ${k.storeId ?? k.retailerId ?? ''}`,
+        title: k.storeName ?? `Store ${k.storeId}`,
         subtitle: `${reviewed}/${k.documents.length} documents reviewed`,
         age: k.submittedAt ? `Submitted ${formatAge(k.submittedAt)}` : 'Submitted',
-        badge: { label: 'Re-KYC', tone: 'warning' },
+        badge: { label: verificationKindLabel(k.kind), tone: k.kind === 'initial' ? 'info' : 'warning' },
         detailHref: `/admin/compliance/${k.id}`,
         // KYC is reviewed document-by-document — a one-click blanket approve from this
         // desk would bypass that entirely (it used to approve a cycle with zero docs).
@@ -195,12 +171,12 @@ export function usePendingRequests(storeId?: string) {
       });
     }
     return out;
-  }, [apps.data, changes.data, kyc.data, appeals.data, policyActive, storeId]);
+  }, [changes.data, kyc.data, appeals.data, policyActive, storeId]);
 
   return {
     items,
     count: items.length,
-    isLoading: apps.isLoading || changes.isLoading || kyc.isLoading || policy.isLoading || appeals.isLoading,
+    isLoading: changes.isLoading || kyc.isLoading || policy.isLoading || appeals.isLoading,
   };
 }
 
@@ -209,26 +185,11 @@ export function PendingRequestsGrid({ storeId }: { storeId?: string } = {}) {
   const qc = useQueryClient();
   const { items, isLoading } = usePendingRequests(storeId);
 
-  const [rejectApp, setRejectApp] = useState<string | null>(null);
-
   function invalidate(kind: RequestKind) {
-    if (kind === 'application') void qc.invalidateQueries({ queryKey: ['admin', 'applications'] });
-    else if (kind === 'change') void qc.invalidateQueries({ queryKey: ['admin', 'change-requests'] });
+    if (kind === 'change') void qc.invalidateQueries({ queryKey: ['admin', 'change-requests'] });
     else if (kind === 'kyc') void qc.invalidateQueries({ queryKey: ['admin', 'compliance'] });
     else void qc.invalidateQueries({ queryKey: ['admin', 'policy-enforcement'] });
   }
-
-  const approveApp = useMutation({
-    mutationFn: (id: string) => api(`/admin/applications/${id}/approve`, { method: 'POST', body: {} }),
-    onSuccess: () => { toast.success('Application approved.'); invalidate('application'); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Approval failed.'),
-  });
-  const rejectAppMut = useMutation({
-    mutationFn: ({ id, reason, mustReuploadDocKinds }: { id: string; reason: string; mustReuploadDocKinds: ApplicationDocumentKind[] }) =>
-      api(`/admin/applications/${id}/reject`, { method: 'POST', body: { reason, mustReuploadDocKinds } }),
-    onSuccess: () => { toast.success('Application rejected.'); setRejectApp(null); invalidate('application'); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Rejection failed.'),
-  });
 
   const decideChange = useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: 'approved' | 'rejected' }) =>
@@ -240,15 +201,13 @@ export function PendingRequestsGrid({ storeId }: { storeId?: string } = {}) {
   // KYC has no inline decide: it is reviewed document-by-document on the detail page.
   // A one-click blanket approve here used to approve a cycle with zero documents uploaded.
   function accept(r: NormalizedRequest) {
-    if (r.kind === 'application') approveApp.mutate(r.id);
-    else if (r.kind === 'change') decideChange.mutate({ id: r.id, decision: 'approved' });
+    if (r.kind === 'change') decideChange.mutate({ id: r.id, decision: 'approved' });
   }
   function reject(r: NormalizedRequest) {
-    if (r.kind === 'application') setRejectApp(r.id);
-    else if (r.kind === 'change') decideChange.mutate({ id: r.id, decision: 'rejected' });
+    if (r.kind === 'change') decideChange.mutate({ id: r.id, decision: 'rejected' });
   }
 
-  const acting = approveApp.isPending || rejectAppMut.isPending || decideChange.isPending;
+  const acting = decideChange.isPending;
 
   if (isLoading) {
     return (
@@ -258,7 +217,7 @@ export function PendingRequestsGrid({ storeId }: { storeId?: string } = {}) {
     );
   }
   if (items.length === 0) {
-    return <Empty kicker="All clear" title="No pending requests." description="New store applications, change requests, re-KYC and policy breaches land here." />;
+    return <Empty kicker="All clear" title="No pending requests." description="Store verifications, change requests and policy breaches land here." />;
   }
 
   return (
@@ -285,7 +244,7 @@ export function PendingRequestsGrid({ storeId }: { storeId?: string } = {}) {
                   </Button>
                 ) : r.reviewOnly ? (
                   <Button variant="outline" size="sm" className="w-full" onClick={() => navigate(r.detailHref)}>
-                    {r.kind === 'appeal' ? 'Open thread' : r.kind === 'change' ? 'Review request' : 'Review documents'}
+                    {r.kind === 'appeal' ? 'Open thread' : r.kind === 'change' ? 'Review request' : 'Review verification'}
                   </Button>
                 ) : (
                   <div className="flex gap-2">
@@ -316,15 +275,6 @@ export function PendingRequestsGrid({ storeId }: { storeId?: string } = {}) {
           </Card>
         ))}
       </div>
-
-      <RejectApplicationDialog
-        open={rejectApp !== null}
-        loading={rejectAppMut.isPending}
-        onClose={() => setRejectApp(null)}
-        onConfirm={({ reason, mustReuploadDocKinds }) =>
-          rejectApp && rejectAppMut.mutate({ id: rejectApp, reason, mustReuploadDocKinds })
-        }
-      />
     </>
   );
 }

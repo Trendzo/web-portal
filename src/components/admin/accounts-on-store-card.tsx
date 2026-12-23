@@ -22,11 +22,11 @@ import { StaffTempPasswordModal } from '@/components/retailer/staff-temp-passwor
 
 export type AccountRow = {
   id: string;
-  legalName: string;
-  email: string;
+  legalName: string | null;
+  email: string | null;
   phone: string;
   subRole: 'owner' | 'manager' | 'staff';
-  status: 'pending_approval' | 'active' | 'terminated' | string;
+  status: 'active' | 'terminated' | 'closed' | string;
   createdAt: string;
 };
 
@@ -70,7 +70,7 @@ export function AccountsOnStoreCard({
       ),
     onSuccess: (res, target) => {
       if (res.tempPassword) {
-        setTempPasswordShown({ email: target.email, tempPassword: res.tempPassword });
+        setTempPasswordShown({ email: target.email ?? target.phone, tempPassword: res.tempPassword });
       }
       setResetTarget(null);
       toast.success('Password reset · hand the temp password to the user');
@@ -95,6 +95,16 @@ export function AccountsOnStoreCard({
       void qc.invalidateQueries({ queryKey: ['admin', 'retailers', retailerId, 'staff'] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Reactivate failed'),
+  });
+
+  const makeOwnerMut = useMutation({
+    mutationFn: (accountId: string) =>
+      api(`/admin/retailers/${retailerId}/staff/${accountId}/make-owner`, { method: 'POST', body: {} }),
+    onSuccess: () => {
+      toast.success('Ownership transferred. The previous owner is now a manager.');
+      void qc.invalidateQueries({ queryKey: ['admin', 'retailers'] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Transfer failed'),
   });
 
   const rows = data ?? [];
@@ -132,11 +142,11 @@ export function AccountsOnStoreCard({
                     <tr key={a.id} className="hover:bg-bg-2/40">
                       <td className="px-3 py-2">
                         <div className="flex items-center gap-2">
-                          <span className="font-medium text-ink truncate">{a.legalName}</span>
+                          <span className="font-medium text-ink truncate">{a.legalName ?? a.phone}</span>
                           {isFocused && <Badge tone="info" flat>You opened this</Badge>}
                         </div>
                         <div className="mt-0.5 text-[11.5px] text-ink-3">
-                          {a.email} · {a.phone || '—'}
+                          {a.email ?? '—'} · {a.phone || '—'}
                         </div>
                       </td>
                       <td className="px-3 py-2">
@@ -155,6 +165,19 @@ export function AccountsOnStoreCard({
                           )}
                           {a.subRole !== 'owner' && (
                             <>
+                              {isActive && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  loading={makeOwnerMut.isPending && makeOwnerMut.variables === a.id}
+                                  onClick={() => {
+                                    if (!window.confirm(`Make ${a.legalName ?? a.phone} the owner? The current owner becomes a manager.`)) return;
+                                    makeOwnerMut.mutate(a.id);
+                                  }}
+                                >
+                                  Make owner
+                                </Button>
+                              )}
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -171,7 +194,7 @@ export function AccountsOnStoreCard({
                                   className="text-ink-3 hover:text-danger"
                                   loading={deactivateMut.isPending && deactivateMut.variables === a.id}
                                   onClick={() => {
-                                    if (!window.confirm(`Deactivate ${a.legalName}? They lose access immediately.`)) return;
+                                    if (!window.confirm(`Deactivate ${a.legalName ?? a.phone}? They lose access immediately.`)) return;
                                     deactivateMut.mutate(a.id);
                                   }}
                                 >

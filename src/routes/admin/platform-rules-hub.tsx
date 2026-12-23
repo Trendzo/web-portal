@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ClubbingPanel } from './clubbing';
 import { FeatureControlsPanel } from './delegation-modes';
 import { DeliveryWindowsPanel } from './delivery-windows';
-import { GuestModePanel } from './guest-mode';
+import { RetailerSettingsPanel } from '@/components/admin/settings-panel';
 import { LoyaltyPanel } from './loyalty';
 import { CommunityModerationPanel } from './community-moderation';
 import { ReviewsModerationPanel } from './reviews-moderation';
@@ -67,11 +67,11 @@ export default function AdminPlatformRulesHub() {
           Panel: FeatureControlsPanel,
         },
         {
-          key: 'guest-mode',
-          label: 'Guest mode',
+          key: 'retailer-settings',
+          label: 'Retailer accounts',
           show: !perms || perms['platform_config.edit'] === true,
           count: undefined as number | undefined,
-          Panel: GuestModePanel,
+          Panel: RetailerSettingsPanel,
         },
         {
           key: 'delivery-windows',

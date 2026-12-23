@@ -2,10 +2,10 @@ import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowUpRight, Check, Search, X } from 'lucide-react';
+import { ArrowUpRight, Search } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { retailerStatusMeta } from '@/lib/status';
-import type { AdminRetailerView, AdminStoreView, RetailerStatus } from '@/lib/types';
+import type { AdminRetailerView, AdminStoreView } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty } from '@/components/ui/empty';
@@ -26,7 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { FieldError, Label } from '@/components/ui/label';
+import { Label } from '@/components/ui/label';
 import { Th, Td, useSort, sortRows, sortProps } from '@/components/ui/table';
 import { ColumnPicker, useColumnVisibility, type ColumnSpec } from '@/components/ui/column-picker';
 
@@ -45,28 +45,31 @@ const COL_SPECS: ReadonlyArray<ColumnSpec<RetailerCol>> = [
 
 // Account statuses only — suspension is a STORE-level state and never appears on the
 // account, so the old 'Suspended' option always returned zero rows.
-type FilterStatus = 'all' | 'pending' | 'active' | 'closed' | 'terminated';
+type FilterStatus = 'all' | 'unverified' | 'active' | 'closed' | 'terminated';
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: FilterStatus; label: string }> = [
   { value: 'all', label: 'All retailers' },
-  { value: 'pending', label: 'Pending' },
+  { value: 'unverified', label: 'Not verified' },
   { value: 'active', label: 'Active' },
   { value: 'closed', label: 'Closed' },
   { value: 'terminated', label: 'Terminated' },
 ];
 
-const FILTER_STATUS_MAP: Record<FilterStatus, RetailerStatus[] | null> = {
-  all: null,
-  pending: ['pending_approval'],
-  active: ['active'],
-  closed: ['closed'],
-  terminated: ['terminated'],
+/** Signed up (active account) but the store has not been verified yet. */
+const isUnverified = (r: AdminRetailerView) => r.status === 'active' && !r.storeVerifiedAt;
+
+const FILTER_MATCH: Record<FilterStatus, (r: AdminRetailerView) => boolean> = {
+  all: () => true,
+  unverified: isUnverified,
+  active: (r) => r.status === 'active',
+  closed: (r) => r.status === 'closed',
+  terminated: (r) => r.status === 'terminated',
 };
 
 function parseStatus(v: string | null): FilterStatus {
   switch (v) {
     case 'all':
-    case 'pending':
+    case 'unverified':
     case 'active':
     case 'closed':
     case 'terminated':
@@ -109,7 +112,6 @@ export function RetailersPanel() {
   );
   const setStatus = (v: FilterStatus) => updateParams({ status: v });
   const setQ = (v: string) => updateParams({ q: v });
-  const [rejecting, setRejecting] = useState<AdminRetailerView | null>(null);
   const [terminating, setTerminating] = useState<AdminRetailerView | null>(null);
 
   const qc = useQueryClient();
@@ -129,30 +131,6 @@ export function RetailersPanel() {
     return acc;
   }, {});
 
-  const approve = useMutation({
-    mutationFn: (id: string) =>
-      api<AdminRetailerView>(`/admin/retailers/${id}/approve`, { method: 'POST' }),
-    onSuccess: (r) => {
-      toast.success(`Approved ${r.email}`);
-      void qc.invalidateQueries({ queryKey: ['admin', 'retailers'] });
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Approve failed'),
-  });
-
-  const reject = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
-      api<AdminRetailerView>(`/admin/retailers/${id}/reject`, {
-        method: 'POST',
-        body: { reason },
-      }),
-    onSuccess: (r) => {
-      toast.success(`Rejected ${r.email}`);
-      setRejecting(null);
-      void qc.invalidateQueries({ queryKey: ['admin', 'retailers'] });
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Reject failed'),
-  });
-
   const terminate = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
       api(`/admin/retailers/${id}/terminate`, { method: 'POST', body: { reason } }),
@@ -167,16 +145,15 @@ export function RetailersPanel() {
   const { sort, toggle } = useSort<'name' | 'status' | 'joined'>({ key: 'joined', dir: 'desc' });
   const cols = useColumnVisibility<RetailerCol>('admin.retailers.cols', COL_SPECS);
 
-  const allowedStatuses = FILTER_STATUS_MAP[status];
   const filtered = (data ?? []).filter((r) => {
-    if (allowedStatuses && !allowedStatuses.includes(r.status)) return false;
+    if (!FILTER_MATCH[status](r)) return false;
     if (!q.trim()) return true;
     const n = q.toLowerCase();
     const digits = n.replace(/\D/g, '');
     return (
-      r.email.toLowerCase().includes(n) ||
-      r.legalName.toLowerCase().includes(n) ||
-      r.gstin.toLowerCase().includes(n) ||
+      (r.email ?? '').toLowerCase().includes(n) ||
+      (r.legalName ?? r.storeName ?? '').toLowerCase().includes(n) ||
+      (r.storeGstin ?? '').toLowerCase().includes(n) ||
       r.id.toLowerCase().includes(n) ||
       // Phone: match on digits so "9179" finds "+919179621765".
       (digits.length > 0 && r.phone.replace(/\D/g, '').includes(digits))
@@ -184,7 +161,7 @@ export function RetailersPanel() {
   });
 
   const sorted = sortRows(filtered, sort, (r, key) => {
-    if (key === 'name') return r.legalName;
+    if (key === 'name') return r.legalName ?? r.storeName ?? '';
     if (key === 'status') return r.status;
     if (key === 'joined') return new Date(r.createdAt);
     return null;
@@ -194,8 +171,8 @@ export function RetailersPanel() {
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-[13px] text-ink-3 leading-relaxed">
-          Approve to admit, reject with cause to log a refusal. A store is provisioned automatically
-          on approval.
+          Retailers sign up in the app and start using it straight away. Their store goes live once its
+          verification is approved (Compliance → Verifications).
         </p>
         <Button asChild variant="ink" size="sm">
           <Link to="/admin/retailers/new">+ New retailer</Link>
@@ -271,12 +248,11 @@ export function RetailersPanel() {
             <tbody className="divide-y divide-line">
               {sorted.map((r) => {
                 const meta = retailerStatusMeta(r.status);
-                const busy = approve.isPending && approve.variables === r.id;
                 return (
                   <tr key={r.id} className="hover:bg-bg-2/50 transition-colors">
                     <Td>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-medium text-ink">{r.legalName}</span>
+                        <span className="font-medium text-ink">{r.legalName ?? r.storeName ?? r.phone}</span>
                         {!cols.isVisible('role') && (
                           <Badge tone="info" flat>{SUB_ROLE_LABEL[r.subRole] ?? r.subRole}</Badge>
                         )}
@@ -304,17 +280,18 @@ export function RetailersPanel() {
                     )}
                     {cols.isVisible('contact') && (
                       <Td>
-                        <div className="text-ink-2">{r.email}</div>
+                        <div className="text-ink-2">{r.email ?? '—'}</div>
                         <div className="text-[11.5px] text-ink-3 mt-0.5">{r.phone}</div>
                       </Td>
                     )}
                     {cols.isVisible('gstin') && (
-                      <Td className="font-mono text-[12px]">{r.gstin}</Td>
+                      <Td className="font-mono text-[12px]">{r.storeGstin ?? '—'}</Td>
                     )}
                     <Td>
-                      <Badge tone={meta.tone} pulse={r.status === 'pending_approval'}>
-                        {meta.label}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={meta.tone}>{meta.label}</Badge>
+                        {isUnverified(r) && <Badge tone="warning" flat>Not verified</Badge>}
+                      </div>
                     </Td>
                     <Td className="text-[12px] text-ink-3">
                       {new Date(r.createdAt).toLocaleDateString('en-IN', {
@@ -323,27 +300,7 @@ export function RetailersPanel() {
                     </Td>
                     <Td className="text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        {r.status === 'pending_approval' ? (
-                          <>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              iconLeft={<X className="size-3.5" />}
-                              onClick={() => setRejecting(r)}
-                            >
-                              Reject
-                            </Button>
-                            <Button
-                              variant="accent"
-                              size="sm"
-                              iconLeft={<Check className="size-3.5" />}
-                              onClick={() => approve.mutate(r.id)}
-                              loading={busy}
-                            >
-                              Approve
-                            </Button>
-                          </>
-                        ) : r.status === 'active' ? (
+                        {r.status === 'active' ? (
                           <Button
                             variant="outline"
                             size="sm"
@@ -368,46 +325,22 @@ export function RetailersPanel() {
           <ul className="md:hidden divide-y divide-line">
             {sorted.map((r) => {
               const meta = retailerStatusMeta(r.status);
-              const busy = approve.isPending && approve.variables === r.id;
               return (
                 <li key={r.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="font-medium text-ink truncate">{r.legalName}</div>
-                      <div className="text-[12.5px] text-ink-3 truncate mt-0.5">{r.email}</div>
+                      <div className="font-medium text-ink truncate">{r.legalName ?? r.storeName ?? r.phone}</div>
+                      <div className="text-[12.5px] text-ink-3 truncate mt-0.5">{r.email ?? r.phone}</div>
                     </div>
-                    <Badge tone={meta.tone} pulse={r.status === 'pending_approval'}>
-                      {meta.label}
+                    <Badge tone={isUnverified(r) ? 'warning' : meta.tone}>
+                      {isUnverified(r) ? 'Not verified' : meta.label}
                     </Badge>
                   </div>
                   <div className="flex items-center gap-2 text-[12px] text-ink-3 font-mono">
                     <Badge tone="info" flat>{SUB_ROLE_LABEL[r.subRole] ?? r.subRole}</Badge>
                     <span>·</span>
-                    <span>{r.gstin}</span>
+                    <span>{r.storeGstin ?? '—'}</span>
                   </div>
-                  {r.status === 'pending_approval' && (
-                    <div className="flex gap-2 pt-1">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1"
-                        iconLeft={<X className="size-3.5" />}
-                        onClick={() => setRejecting(r)}
-                      >
-                        Reject
-                      </Button>
-                      <Button
-                        variant="accent"
-                        size="sm"
-                        className="flex-1"
-                        iconLeft={<Check className="size-3.5" />}
-                        onClick={() => approve.mutate(r.id)}
-                        loading={busy}
-                      >
-                        Approve
-                      </Button>
-                    </div>
-                  )}
                   {r.status === 'active' && (
                     <div className="flex gap-2 pt-1">
                       <Button
@@ -427,15 +360,6 @@ export function RetailersPanel() {
         </div>
       )}
 
-      <RejectDialog
-        target={rejecting}
-        onClose={() => setRejecting(null)}
-        onConfirm={(reason) => {
-          if (!rejecting) return;
-          reject.mutate({ id: rejecting.id, reason });
-        }}
-        loading={reject.isPending}
-      />
       <ReasonActionDialog
         title="Terminate retailer"
         description="This permanently terminates the retailer and their store. It cannot be undone."
@@ -447,68 +371,6 @@ export function RetailersPanel() {
         loading={terminate.isPending}
       />
     </div>
-  );
-}
-
-function RejectDialog({
-  target,
-  onClose,
-  onConfirm,
-  loading,
-}: {
-  target: AdminRetailerView | null;
-  onClose: () => void;
-  onConfirm: (reason: string) => void;
-  loading: boolean;
-}) {
-  const [reason, setReason] = useState('');
-  const error =
-    reason.trim().length === 0
-      ? ''
-      : reason.trim().length < 3
-        ? 'Add a longer reason'
-        : '';
-
-  return (
-    <Dialog
-      open={Boolean(target)}
-      onOpenChange={(o) => {
-        if (!o) {
-          onClose();
-          setReason('');
-        }
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Reject this retailer?</DialogTitle>
-          <DialogDescription>
-            They'll be marked terminated and won't be able to onboard further. The reason is logged.
-          </DialogDescription>
-        </DialogHeader>
-        <div>
-          <Label htmlFor="reason" required>Reason</Label>
-          <Input
-            id="reason"
-            placeholder="e.g. Invalid GSTIN, KYC mismatch"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-          <FieldError>{error}</FieldError>
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => { onClose(); setReason(''); }}>Cancel</Button>
-          <Button
-            variant="danger"
-            disabled={Boolean(error) || reason.trim().length === 0}
-            loading={loading}
-            onClick={() => onConfirm(reason.trim())}
-          >
-            Reject
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

@@ -11,7 +11,29 @@ export type RetailerSubRole = 'owner' | 'manager' | 'staff';
 export type ConsumerStatus = 'active' | 'suspended' | 'closed';
 /** Retailer ACCOUNT lifecycle — mirrors the backend enum exactly. Store-level states
  *  (onboarding/paused/suspended) live on StoreStatus, never on the account. */
-export type RetailerStatus = 'pending_approval' | 'active' | 'terminated' | 'closed';
+export type RetailerStatus = 'guest' | 'active' | 'terminated' | 'closed';
+/** Derived by the backend (never stored): guest account, signed-up-but-unverified store, or verified store. */
+export type RetailerTier = 'guest' | 'unverified' | 'verified';
+/** One-line verification state from `/retailer/me` (drives the gate, banner and deep link). */
+export type VerificationSummary = {
+  verified: boolean;
+  /** The open cycle's status, else the last decision's, else 'none'. */
+  status: 'none' | 'pending' | 'submitted' | 'approved' | 'changes_requested' | 'rejected' | 'overdue';
+  kind: 'initial' | 'renewal' | null;
+  /** Fields + documents the admin flagged. */
+  flagged: number;
+  dueAt: string | null;
+};
+/** What a non-verified tier has used against its admin-set limits. */
+export type AllowanceUsage = { used: number; limit: number };
+export type AllowanceSummary = {
+  tier: RetailerTier;
+  products: AllowanceUsage;
+  mockups: AllowanceUsage;
+  chatTurns: AllowanceUsage;
+  voiceNotes: AllowanceUsage;
+  uploads: AllowanceUsage;
+};
 export type StoreStatus = 'onboarding' | 'active' | 'paused' | 'suspended' | 'terminated';
 export type ListingStatus = 'draft' | 'active' | 'retired' | 'taken_down';
 export type Gender = 'her' | 'him' | 'unisex';
@@ -25,10 +47,10 @@ export type AdminProfile = {
 
 export type RetailerProfile = {
   id: string;
-  email: string;
-  legalName: string;
+  /** Collected during verification; a phone-signup account has none until then. */
+  email: string | null;
+  legalName: string | null;
   phone: string;
-  gstin: string;
   status: RetailerStatus;
   storeId: string | null;
   /** Present on the login response; used to route delivery agents to their surface. */
@@ -36,15 +58,38 @@ export type RetailerProfile = {
   suspendReason?: string | null;
 };
 
+/** `GET /retailer/me`: the signed-in account, its store, tier and verification state. */
+export type RetailerMe = {
+  retailer: RetailerProfile;
+  store: Store | null;
+  tier: RetailerTier;
+  verification: VerificationSummary | null;
+  /** Usage against the tier's limits; null once verified. */
+  allowance: AllowanceSummary | null;
+  termsAcceptanceRequired?: boolean;
+  currentTermsVersion?: string;
+  privacyAcceptanceRequired?: boolean;
+  currentPrivacyVersion?: string;
+  pendingAccountRequest?: 'account_deletion' | 'account_reopen' | null;
+};
+
 export type Store = {
   id: string;
+  /** The store's display name (what customers see). */
   legalName: string;
-  gstin: string;
+  /** The legal entity name collected at verification. */
+  registeredName?: string | null;
+  /** Identity + location are collected at verification (address/pin optionally at signup),
+   *  so they are null until then. */
+  gstin: string | null;
   gstScheme: 'regular' | 'composition';
-  address: string;
-  stateCode: string;
-  lat: number;
-  lng: number;
+  address: string | null;
+  pincode?: string | null;
+  stateCode: string | null;
+  lat: number | null;
+  lng: number | null;
+  /** Set when an admin approves the store's verification; null = unverified. */
+  verifiedAt?: string | null;
   status: StoreStatus;
   platformFeeBp: number;
   payoutCadenceDays: number;
@@ -306,6 +351,10 @@ export type RetailerOrder = {
 export type AdminRetailerView = RetailerProfile & {
   subRole: RetailerSubRole;
   createdAt: string;
+  /** From the owning store: null = signed up but not yet verified. */
+  storeVerifiedAt?: string | null;
+  storeGstin?: string | null;
+  storeName?: string | null;
 };
 
 /**
@@ -1040,9 +1089,8 @@ export type RetailerStaff = {
   email: string;
   legalName: string;
   phone: string;
-  gstin: string;
   subRole: RetailerSubRole;
-  status: 'pending_approval' | 'active' | 'terminated' | 'closed';
+  status: RetailerStatus;
   createdAt: string;
 };
 
@@ -1086,82 +1134,8 @@ export type Notification = {
 export type BannerKind = 'impersonation' | 'kyc' | 'maintenance' | 'floor_breach' | 'suspended' | 'banned' | 'paused_by_admin';
 
 // ─────────────────────────────────────────────────────────────────────
-// §2 Retailer Onboarding — application pipeline, clarification thread, store profile
+// §2 Retailer store profile — appeal thread, hours, bank
 // ─────────────────────────────────────────────────────────────────────
-
-export type ApplicationStatus =
-  | 'pending'
-  | 'docs_requested'
-  | 'approved'
-  | 'rejected';
-
-export type Application = {
-  id: string;
-  legalName: string;
-  email: string;
-  phone: string;
-  gstin: string;
-  pan: string | null;
-  addressLine: string;
-  pincode: string;
-  stateCode: string;
-  submittedAt: string;
-  status: ApplicationStatus;
-  pennyDropResult: 'matched' | 'failed' | 'not_attempted';
-  gstinVerification: 'valid' | 'invalid' | 'not_attempted';
-  documentsCount: number;
-  clarificationCount: number;
-  documents?: ApplicationDocument[];
-};
-
-export type ApplicationDocumentKind =
-  | 'storefront_photo'
-  | 'address_proof'
-  | 'pan'
-  | 'gst_certificate'
-  | 'bank_proof'
-  | 'other';
-
-export type ApplicationDocument = {
-  id: string;
-  kind: ApplicationDocumentKind;
-  url: string;
-};
-
-/**
- * Snapshot returned from POST /applications/:id/fetch-for-resubmit. Mirrors the
- * `retailer_applications` row (minus `passwordHash`) plus the existing document set.
- * Stashed in sessionStorage and read by the application form when `?reapply=<id>` is set.
- */
-export type ResubmitSnapshot = {
-  application: {
-    id: string;
-    legalName: string;
-    storeName: string | null;
-    gstin: string;
-    pan: string | null;
-    ownerName: string;
-    ownerEmail: string;
-    ownerPhone: string;
-    addressLine: string;
-    pincode: string;
-    stateCode: string;
-    lat: string | null;
-    lng: string | null;
-    hours: Record<string, unknown> | null;
-    categories: string[] | null;
-    brands: string[] | null;
-    sampleSkus: unknown[] | null;
-    bankLegalName: string | null;
-    bankAccountNumber: string | null;
-    bankIfsc: string | null;
-    status: ApplicationStatus;
-    decisionReason: string | null;
-    mustReuploadDocKinds: ApplicationDocumentKind[];
-    resubmissionCount: number;
-  };
-  documents: Array<{ kind: ApplicationDocumentKind; url: string }>;
-};
 
 export type ClarificationMessage = {
   id: string;
@@ -1195,61 +1169,9 @@ export type BankAccount = {
   pennyDropAt: string | null;
 };
 
-export type RequiredDocumentType =
-  | 'gstin_certificate'
-  | 'pan_card'
-  | 'address_proof'
-  | 'cancelled_cheque'
-  | 'shop_act_license';
-
-export type StoreDocument = {
-  id: string;
-  kind: RequiredDocumentType;
-  label: string;
-  status: 'verified' | 'pending_review' | 'missing' | 'rejected';
-  uploadedAt: string | null;
-  fileUrl: string | null;
-};
-
 // ─────────────────────────────────────────────────────────────────────
-// §3 KYC & Compliance — re-verification, change requests, enforcement, exports/deletions
+// §3 Compliance — change requests, enforcement, exports/deletions (verification cycles: lib/verification.ts)
 // ─────────────────────────────────────────────────────────────────────
-
-export type KycDocumentStatus = 'verified' | 'pending_review' | 'missing' | 'rejected';
-
-export type KycDocument = {
-  id: string;
-  kind: RequiredDocumentType;
-  label: string;
-  status: KycDocumentStatus;
-  uploadedAt: string | null;
-  fileUrl: string | null;
-  /** Per-document review outcome. Written by the admin; shown to the retailer so they
-   *  know exactly which document to replace, and why. */
-  reviewedAt: string | null;
-  reviewerNote: string | null;
-};
-
-export type KycReverificationStatus = 'pending' | 'submitted' | 'approved' | 'rejected' | 'overdue';
-
-export type KycReverification = {
-  id: string;
-  /** Retailer endpoint sets this to the caller's account id; admin endpoint
-   *  omits it (uses storeId / storeName instead). Optional so both shapes type-fit. */
-  retailerId?: string;
-  /** Set by admin endpoint — the store the cycle belongs to. */
-  storeId?: string;
-  /** Joined store legal-name on admin endpoint. */
-  storeName?: string | null;
-  dueAt: string;
-  gracePeriodEndsAt: string;
-  status: KycReverificationStatus;
-  lastVerifiedAt: string | null;
-  submittedAt?: string | null;
-  decidedAt?: string | null;
-  decisionReason?: string | null;
-  documents: KycDocument[];
-};
 
 export type ChangeRequestField =
   | 'legal_name'
