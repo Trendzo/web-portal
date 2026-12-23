@@ -50,7 +50,7 @@ export function GstExportsPanel({ path, frequency }: { path: string; frequency: 
   return (
     <div>
       <p className="mb-4 max-w-3xl text-[13px] text-ink-3 leading-relaxed">
-        The GSTR-1 upload file (JSON) and an Excel workbook of the registers and every table of the return.
+        The GSTR-1 upload file (JSON), an Excel workbook of the registers and every table of the return, and a Tally import file.
         Prepared for review: nothing is filed from here. Check the figures with your accountant before uploading.
       </p>
       <div className="mb-6 flex flex-wrap items-end gap-3">
@@ -88,7 +88,7 @@ export function GstExportsPanel({ path, frequency }: { path: string; frequency: 
                   <div className="flex items-center gap-1.5">
                     {run.files.map((f) => (
                       <Button key={f.name} asChild size="sm" variant="outline" iconLeft={<Download className="size-3.5" />}>
-                        <a href={f.downloadUrl} download={f.name}>{f.name.endsWith('.json') ? 'Portal JSON' : 'Excel'}</a>
+                        <a href={f.downloadUrl} download={f.name}>{f.name.endsWith('.json') ? 'Portal JSON' : f.name.endsWith('.xml') ? 'Tally' : 'Excel'}</a>
                       </Button>
                     ))}
                   </div>
