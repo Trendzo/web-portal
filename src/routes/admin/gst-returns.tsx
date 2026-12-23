@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty } from '@/components/ui/empty';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { GstExportsPanel } from '@/components/gst-exports-panel';
 import { recentQuarters } from '@/lib/periods';
@@ -20,6 +21,36 @@ const KIND_LABEL: Record<GstReturnFile['kind'], string> = {
   tcs_reconciliation: 'TCS reconciliation',
 };
 const KINDS = Object.keys(KIND_LABEL) as GstReturnFile['kind'][];
+
+/** How far a store has got with a month: counts only, read-only. */
+function ItcStatus() {
+  const [storeId, setStoreId] = useState('');
+  const [period, setPeriod] = useState(lastIstMonth);
+  const [asked, setAsked] = useState<{ storeId: string; period: string } | null>(null);
+  const { data, error } = useQuery({
+    queryKey: ['admin', 'itc', asked],
+    queryFn: () =>
+      api<{ counts: Record<string, number> }>(`/admin/invoicing/itc-reconciliation?storeId=${encodeURIComponent(asked!.storeId)}&period=${asked!.period}`),
+    enabled: asked !== null,
+  });
+  return (
+    <Card>
+      <CardContent className="space-y-2 p-4 text-[13px]">
+        <div className="flex flex-wrap gap-2">
+          <Input className="w-72" placeholder="Store id" value={storeId} onChange={(e) => setStoreId(e.target.value)} />
+          <Input className="w-44" type="month" value={period} onChange={(e) => setPeriod(e.target.value)} />
+          <Button variant="outline" size="sm" disabled={!storeId.trim() || !period} onClick={() => setAsked({ storeId: storeId.trim(), period })}>Check</Button>
+        </div>
+        {error && <div className="text-danger">{error.message}</div>}
+        {data && (
+          <div className="text-ink-3">
+            {Object.entries(data.counts).map(([k, v]) => `${k.replaceAll('_', ' ')}: ${v}`).join(' · ')}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 /** The previous month on the Indian calendar, as YYYY-MM: the one a return is normally filed for. */
 function lastIstMonth(): string {
@@ -168,6 +199,11 @@ export function GstReturnsPanel() {
       <div className="mt-8">
         <SectionHeading kicker="Income tax" title="TDS deducted under 194-O" />
         <TdsRegisterDownload />
+      </div>
+
+      <div className="mt-8">
+        <SectionHeading kicker="Support" title="A store's GSTR-2B reconciliation" />
+        <ItcStatus />
       </div>
     </div>
   );
