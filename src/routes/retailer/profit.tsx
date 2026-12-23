@@ -21,6 +21,7 @@ type Report = {
   grossMarginPaise: number;
   platformFeesPaise: number;
   expensesPaise: number;
+  writeOffPaise: number;
   expenses: { category: string; paise: number }[];
   operatingProfitPaise: number;
   units: number;
@@ -70,13 +71,15 @@ function MarginTable({ title, rows }: { title: string; rows: (Margin & { key: st
   );
 }
 
-function MissingCosts() {
+function Costs() {
   const qc = useQueryClient();
   const canManage = usePermission('purchases.manage');
   const [typed, setTyped] = useState<Record<string, string>>({});
+  // Missing ones by default; all of them to correct a figure typed wrong.
+  const [all, setAll] = useState(false);
   const { data } = useQuery({
-    queryKey: ['retailer', 'finance', 'costs', 'missing'],
-    queryFn: () => api<CostRow[]>('/retailer/finance/costs?missing=true'),
+    queryKey: ['retailer', 'finance', 'costs', all],
+    queryFn: () => api<CostRow[]>(`/retailer/finance/costs${all ? '' : '?missing=true'}`),
   });
   const save = useMutation({
     mutationFn: (v: { id: string; costPaise: number }) =>
@@ -84,18 +87,23 @@ function MissingCosts() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['retailer', 'finance'] }),
     onError: (e) => toast.error(errorText(e, 'Could not save the cost')),
   });
-  if (!data?.length) return null;
+  if (!data) return null;
   return (
     <Card>
       <CardContent className="p-4 text-[13px]">
-        <h2 className="text-[14px] font-semibold text-ink">Products with no cost yet</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[14px] font-semibold text-ink">{all ? 'Cost of each product in stock' : 'Products with no cost yet'}</h2>
+          <Button variant="outline" size="sm" onClick={() => setAll(!all)}>{all ? 'Only the missing ones' : 'Show all costs'}</Button>
+        </div>
         <p className="mb-2 text-ink-3">A purchase bill sets the cost by itself. For stock you already had, type what one unit cost you.</p>
+        {data.length === 0 && <p className="text-ink-3">Nothing is missing a cost.</p>}
         {data.map((r) => {
           const paise = toPaise(typed[r.variantId] ?? '');
           return (
             <div key={r.variantId} className="flex flex-wrap items-center gap-2 border-t border-line py-1.5">
               <span className="min-w-0 flex-1 truncate">{r.name} · {r.attributesLabel}</span>
               <span className="text-ink-3">{r.stock} in stock</span>
+              {r.costPaise !== null && <span className="tabular-nums">cost {formatPaise(r.costPaise)}</span>}
               {canManage && (
                 <>
                   <Input className="w-28" inputMode="decimal" placeholder="Cost ₹" value={typed[r.variantId] ?? ''} onChange={(e) => setTyped({ ...typed, [r.variantId]: e.target.value })} />
@@ -139,7 +147,8 @@ export default function RetailerProfit() {
               {data.uncostedSalesPaise !== 0 && <Line label="Less sales whose cost is not known" paise={data.uncostedSalesPaise} minus />}
               <Line label="Less cost of goods sold" paise={data.cogsPaise} minus />
               <Line label="Gross margin" paise={data.grossMarginPaise} strong />
-              <Line label="Less ClosetX commission and fees" paise={data.platformFeesPaise} minus />
+              {data.writeOffPaise !== 0 && <Line label="Less returned goods written off" paise={data.writeOffPaise} minus />}
+              <Line label="Less ClosetX commission and fees billed in this period" paise={data.platformFeesPaise} minus />
               {data.expenses.map((e) => <Line key={e.category} label={`Less ${e.category}`} paise={e.paise} minus />)}
               <Line label="Operating profit" paise={data.operatingProfitPaise} strong />
               {data.uncostedUnits !== 0 && (
@@ -153,7 +162,7 @@ export default function RetailerProfit() {
               </p>
             </CardContent>
           </Card>
-          <MissingCosts />
+          <Costs />
           <MarginTable title="By product" rows={data.products.map((p) => ({ ...p, key: p.listingId, label: p.name }))} />
           <MarginTable title="By sale" rows={data.sales.map((s) => ({ ...s, key: s.document, label: s.document }))} />
         </div>
