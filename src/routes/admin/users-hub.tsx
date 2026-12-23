@@ -75,7 +75,7 @@ export default function AdminUsersHub() {
       <PageHeader
         kicker="Users"
         title="Users"
-        description="Everyone on the platform — selling retailers, buying consumers, and delivery drivers. Approve sign-ups, search the directory, and manage any account."
+        description="Everyone on the platform — selling retailers, buying consumers, and delivery drivers. Search the directory and manage any account."
       />
 
       <Tabs value={active} onValueChange={setTab}>
