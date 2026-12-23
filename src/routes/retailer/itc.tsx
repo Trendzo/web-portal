@@ -49,6 +49,7 @@ type View = {
     itcDeferred: Heads;
     itcIneligible: Heads;
     itcPending: Heads;
+    openingCredit?: TaxHeads;
     creditCarriedForward: TaxHeads;
     cashPayable: TaxHeads;
   };
@@ -160,6 +161,7 @@ function Worksheet({ data }: { data: View }) {
     ['4(A)(3) Credit: reverse charge', w.itcReverseCharge],
     ['4(A)(5) Credit: all other', w.itcAllOther],
     ['4(D) Not claimable', w.itcIneligible],
+    ['Credit brought forward', w.openingCredit ?? { igstPaise: 0, cgstPaise: 0, sgstPaise: 0, cessPaise: 0 }],
     ['Put off to later', w.itcDeferred],
     ['Waiting on a decision', w.itcPending],
     ['Credit carried forward', w.creditCarriedForward],
@@ -169,7 +171,7 @@ function Worksheet({ data }: { data: View }) {
     <Card>
       <CardContent className="overflow-x-auto p-4">
         <h2 className="text-[14px] font-semibold text-ink">GSTR-3B worksheet</h2>
-        <p className="mb-2 text-[12px] text-ink-3">Prepared for review, not filed. Check it with your accountant.</p>
+        <p className="mb-2 text-[12px] text-ink-3">Prepared for review, not filed. Check it with your accountant. Credit already sitting in your GST ledger from before your first upload is not included.</p>
         <table className="w-full text-[13px]">
           <thead><tr className="text-left text-ink-3"><th /><th className="text-right font-medium">Taxable</th><th className="text-right font-medium">IGST</th><th className="text-right font-medium">CGST</th><th className="text-right font-medium">SGST</th><th className="text-right font-medium">Cess</th></tr></thead>
           <tbody className="tabular-nums">
@@ -317,7 +319,7 @@ export default function RetailerItc() {
             ) : (
               <>
                 <span className="text-ink-3">
-                  After filing this month's GSTR-3B, mark it here so later months do not claim the same credit again.
+                  If you filed this month's GSTR-3B with these figures, mark it here to freeze them.
                   {data.nextToFile && data.nextToFile !== period && ` Next to mark: ${data.nextToFile}.`}
                 </span>
                 {canManage && data.nextToFile === period && period < istToday().slice(0, 7) && <Button variant="outline" size="sm" onClick={() => file.mutate(true)}>Mark as filed</Button>}
