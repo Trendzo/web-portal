@@ -70,7 +70,7 @@ export function AccountStatementBody() {
             </p>
             {s.underReviewPaise !== 0 && (
               <p className="mt-2 text-[12px] text-ink-3">
-                Older sales under review, not in the balance: {formatPaise(s.underReviewPaise)}
+                Older unpaid sales, not in the balance: {formatPaise(s.underReviewPaise)}
               </p>
             )}
           </CardContent>
