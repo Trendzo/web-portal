@@ -14,18 +14,18 @@ type Config = {
 
 function configFor(gate: Exclude<Gate, { state: 'ready' }>): Config {
   switch (gate.state) {
-    case 'retailer_pending':
+    case 'unverified':
       return {
-        kicker: 'Awaiting admin approval',
-        kickerTone: 'warning',
-        title: <>Your account is being reviewed.</>,
+        kicker: 'Store not verified yet',
+        kickerTone: 'info',
+        title: <>Verify your store to go live.</>,
         body: (
           <>
-            Once admin approves your account, your store is created automatically and
-            you'll be able to publish products.
+            You can keep adding products. Publishing, orders and payouts switch on once
+            your business details and documents are approved.
           </>
         ),
-        cta: { label: 'Go to overview', href: '/retailer/dashboard' },
+        cta: { label: 'Verify store', href: '/retailer/verification' },
       };
     case 'retailer_terminated':
       return {
@@ -59,27 +59,13 @@ function configFor(gate: Exclude<Gate, { state: 'ready' }>): Config {
       return {
         kicker: 'Store not provisioned',
         kickerTone: 'info',
-        title: <>Your store is being set up.</>,
+        title: <>Your store is loading.</>,
         body: (
           <>
-            Your store is created automatically when Trendzo approves your application.
-            If this persists after approval, contact admin.
+            If this persists, sign out and back in, or contact admin.
           </>
         ),
         cta: { label: 'Go to overview', href: '/retailer/dashboard' },
-      };
-    case 'store_pending':
-      return {
-        kicker: 'Storefront awaiting approval',
-        kickerTone: 'warning',
-        title: <>Your storefront is being reviewed.</>,
-        body: (
-          <>
-            You'll be able to publish products once admin approves your storefront.
-            Your platform fee and how often you're paid are set at that time.
-          </>
-        ),
-        cta: { label: 'View storefront', href: '/retailer/store' },
       };
     case 'store_blocked':
       return {
@@ -98,9 +84,9 @@ function configFor(gate: Exclude<Gate, { state: 'ready' }>): Config {
       return {
         kicker: 'KYC re-verification overdue',
         kickerTone: 'warning',
-        title: <>Re-submit KYC to keep selling.</>,
+        title: <>Re-submit your documents to keep selling.</>,
         body: <>Your re-verification was due {new Date(gate.dueAt).toLocaleDateString()}. Upload the requested documents to clear the warning.</>,
-        cta: { label: 'Resubmit KYC', href: '/retailer/kyc' },
+        cta: { label: 'Open verification', href: '/retailer/verification' },
       };
     case 'floor_breached':
       return {

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, BarChart3, Bell, Building2, CalendarDays, FileText, LayoutDashboard, Package, Pencil, Receipt, ScanLine, Tag, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, BarChart3, Bell, Building2, CalendarDays, FileText, LayoutDashboard, Package, Pencil, Receipt, ScanLine, ShieldCheck, Tag, Users, Wallet } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import {
@@ -15,9 +15,9 @@ import { ImpersonationBanner } from '@/components/shell/ImpersonationBanner';
 import { ComplianceFloorBanner } from '@/components/shell/ComplianceFloorBanner';
 import { useRetailerBanners } from '@/lib/banner-triggers';
 import { useAuth } from '@/lib/auth';
-import type { RetailerProfile, Store } from '@/lib/types';
-
-type MeResponse = { retailer: RetailerProfile; store: Store | null };
+import { isOpenToUnverified, isUnverified } from '@/lib/gate';
+import { VerificationRequired } from '@/components/retailer/verification-required';
+import type { RetailerMe, Store } from '@/lib/types';
 
 /**
  * Storefront sits in the sidebar while the retailer still needs to act on it
@@ -28,14 +28,20 @@ type MeResponse = { retailer: RetailerProfile; store: Store | null };
  * Brands link is hidden from the sidebar — retailers reach the brand library
  * inline from the New Listing wizard. Route is still registered for that path.
  */
-function buildGroups(store: Store | null): SidebarGroup[] {
+function buildGroups(store: Store | null, opts: { unverified: boolean; verificationOpen: boolean }): SidebarGroup[] {
   const showStorefront = !store || store.status !== 'active';
-  const showOrders = store && (store.status === 'active' || store.status === 'paused');
+  // Money surfaces need a verified store; an unverified one only sees what it can use.
+  const verified = !opts.unverified;
+  const showOrders = verified && store && (store.status === 'active' || store.status === 'paused');
   return [
     {
       label: 'Workspace',
       items: [
         { to: '/retailer/dashboard', label: 'Overview', end: true, icon: LayoutDashboard },
+        // The way to get verified (and, once verified, the periodic document check when one is open).
+        ...(opts.unverified || opts.verificationOpen
+          ? [{ to: '/retailer/verification', label: 'Verification', end: true, icon: ShieldCheck }]
+          : []),
         // Storefront stays up top only while onboarding needs attention; once
         // approved it becomes "Store settings" and moves to the bottom of the
         // Settings group with the other configure-once items.
@@ -66,13 +72,13 @@ function buildGroups(store: Store | null): SidebarGroup[] {
         // { to: '/retailer/ai-catalog', label: 'AI catalog', end: false, icon: Images, action: 'ai_catalog.generate' },
       ],
     },
-    {
+    ...(verified ? [{
       label: 'Marketing',
       items: [
         { to: '/retailer/voucher-batch', label: 'Voucher batches', end: true, icon: Tag, action: 'vouchers.view' },
       ],
-    },
-    {
+    }] : []),
+    ...(verified ? [{
       label: 'Finance',
       items: [
         // Two top-level items; sub-pages absorbed via tabs on the hub pages.
@@ -82,15 +88,15 @@ function buildGroups(store: Store | null): SidebarGroup[] {
         { to: '/retailer/invoices', label: 'Invoices', end: true, icon: FileText, action: 'invoicing.view' },
         { to: '/retailer/payouts', label: 'Payouts', end: true, icon: Wallet, action: 'payouts.view' },
       ],
-    },
-    {
+    }] : []),
+    ...(verified ? [{
       label: 'Analytics',
       items: [
         // Single sidebar entry. The hub holds every report as a chart-first
         // tab; old per-report routes redirect in so bookmarks keep working.
         { to: '/retailer/reports', label: 'Analytics', end: true, icon: BarChart3, action: 'reports.view' },
       ],
-    },
+    }] : []),
     {
       // Consolidated under one heading: store ops, compliance, team, and
       // notifications/holidays/pickup config. These are configure-once items
@@ -116,8 +122,9 @@ export default function RetailerLayout() {
   // no extra network round-trip when both are mounted.
   const { data } = useQuery({
     queryKey: ['retailer', 'me'],
-    queryFn: () => api<MeResponse>('/retailer/me'),
+    queryFn: () => api<RetailerMe>('/retailer/me'),
   });
+  const { pathname } = useLocation();
   const permissions = useAuth((s) =>
     s.session?.kind === 'retailer' ? s.session.permissions : undefined,
   );
@@ -136,10 +143,12 @@ export default function RetailerLayout() {
     staleTime: 5 * 60 * 1000,
     refetchOnMount: 'always',
   });
+  const unverified = isUnverified(data?.retailer, data?.store);
+  const verificationOpen = data?.verification != null && data.verification.status !== 'none' && data.verification.verified;
   const groups = useMemo(() => {
-    const built = buildGroups(data?.store ?? null);
+    const built = buildGroups(data?.store ?? null, { unverified, verificationOpen });
     return filterSidebarGroups(built, permissions);
-  }, [data?.store, permissions]);
+  }, [data?.store, permissions, unverified, verificationOpen]);
   useRetailerBanners();
 
   // Counter (offline POS) is a per-retailer opt-in on top of the store being
@@ -163,6 +172,7 @@ export default function RetailerLayout() {
         groups={groups}
         searchHint="Search pages, products, orders…"
         paletteScope="retailer"
+        content={unverified && !isOpenToUnverified(pathname) ? <VerificationRequired /> : undefined}
         headerActions={
           showOnlineToggle || showRegister ? (
             <>

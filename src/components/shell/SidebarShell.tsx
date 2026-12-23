@@ -64,6 +64,8 @@ type SidebarShellProps = {
   headerActions?: ReactNode;
   /** Scope hint for the Cmd+K palette to choose which entity search to run. */
   paletteScope?: 'admin' | 'retailer';
+  /** Render this in place of the routed page (e.g. a "verify your store" prompt). */
+  content?: ReactNode;
 };
 
 const STORAGE_KEY = 'trendzo.sidebar.collapsed';
@@ -74,7 +76,7 @@ const STORAGE_KEY = 'trendzo.sidebar.collapsed';
  * column (top-bar + page outlet). Sidebar collapses to icon-only on desktop;
  * on mobile it opens as a slide-over drawer.
  */
-export function SidebarShell({ kindLabel, groups, searchHint, sidebarFooter, headerActions, paletteScope = 'admin' }: SidebarShellProps) {
+export function SidebarShell({ kindLabel, groups, searchHint, sidebarFooter, headerActions, paletteScope = 'admin', content }: SidebarShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -164,7 +166,7 @@ export function SidebarShell({ kindLabel, groups, searchHint, sidebarFooter, hea
         <BannerStack />
 
         <main className="flex-1 min-h-0 overflow-y-auto bg-bg">
-          <Outlet />
+          {content ?? <Outlet />}
         </main>
       </div>
 

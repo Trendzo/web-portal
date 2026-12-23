@@ -35,7 +35,7 @@ interface StaffRow {
   legalName: string;
   phone: string;
   subRole: 'owner' | 'manager' | 'staff';
-  status: 'pending_approval' | 'active' | 'terminated' | 'closed';
+  status: 'active' | 'terminated' | 'closed';
   createdAt: string;
 }
 
@@ -51,8 +51,18 @@ export default function AdminRetailerStaff() {
     enabled: Boolean(retailerId),
   });
 
+  const makeOwner = useMutation({
+    mutationFn: (accountId: string) =>
+      api(`/admin/retailers/${retailerId}/staff/${accountId}/make-owner`, { method: 'POST', body: {} }),
+    onSuccess: () => {
+      toast.success('Ownership transferred. The previous owner is now a manager.');
+      void qc.invalidateQueries({ queryKey: ['admin', 'retailer-staff', retailerId] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Transfer failed'),
+  });
+
   const changeRole = useMutation({
-    mutationFn: ({ accountId, subRole }: { accountId: string; subRole: 'owner' | 'manager' | 'staff' }) =>
+    mutationFn: ({ accountId, subRole }: { accountId: string; subRole: 'manager' | 'staff' }) =>
       api(`/admin/retailers/${retailerId}/staff/${accountId}`, { method: 'PATCH', body: { subRole } }),
     onSuccess: () => {
       toast.success('Role updated');
@@ -130,23 +140,37 @@ export default function AdminRetailerStaff() {
                       <div className="text-[12px] text-ink-3">{r.phone}</div>
                     </Td>
                     <Td>
-                      <Select
-                        value={r.subRole}
-                        onValueChange={(v) => changeRole.mutate({ accountId: r.id, subRole: v as 'owner' | 'manager' | 'staff' })}
-                      >
-                        <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="owner">owner</SelectItem>
-                          <SelectItem value="manager">manager</SelectItem>
-                          <SelectItem value="staff">staff</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      {r.subRole === 'owner' ? (
+                        <Badge tone="info" flat>owner</Badge>
+                      ) : (
+                        <Select
+                          value={r.subRole}
+                          onValueChange={(v) => changeRole.mutate({ accountId: r.id, subRole: v as 'manager' | 'staff' })}
+                        >
+                          <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="manager">manager</SelectItem>
+                            <SelectItem value="staff">staff</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      )}
                     </Td>
                     <Td>
                       <Badge tone={r.status === 'active' ? 'success' : 'neutral'}>{r.status}</Badge>
                     </Td>
                     <Td className="text-right">
                       <div className="inline-flex gap-1.5">
+                        {r.subRole !== 'owner' && r.status === 'active' && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              if (window.confirm(`Make ${r.legalName ?? r.phone} the owner? The current owner becomes a manager.`)) makeOwner.mutate(r.id);
+                            }}
+                          >
+                            Make owner
+                          </Button>
+                        )}
                         <Button variant="outline" size="sm" iconLeft={<KeyRound className="size-3.5" />} onClick={() => setResetTarget(r)}>
                           Reset password
                         </Button>

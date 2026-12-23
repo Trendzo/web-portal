@@ -72,7 +72,8 @@ export function accountLabelOf(s: Session): { primary: string; secondary: string
   if (s.kind === 'admin') {
     return { primary: s.admin.email, secondary: s.admin.subRole.replace('_', ' ') };
   }
-  return { primary: s.retailer.legalName, secondary: s.retailer.email };
+  // A phone-signup account has no name or email until verification collects them.
+  return { primary: s.retailer.legalName ?? s.retailer.phone, secondary: s.retailer.email ?? s.retailer.phone };
 }
 
 type AuthStore = {

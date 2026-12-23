@@ -45,9 +45,8 @@ export default function Landing() {
             icon={<Store className="size-5" />}
             kicker="02 · Store owner"
             title="Retailer"
-            description="List products, manage inventory, track your store's status. Sign in or create an account."
+            description="List products, manage inventory, track your store's status. New stores sign up in the Trendzo Studio app."
             href="/retailer/login"
-            secondary={{ label: 'Don\'t have an account? Sign up', href: '/retailer/signup' }}
           />
         </div>
       </main>

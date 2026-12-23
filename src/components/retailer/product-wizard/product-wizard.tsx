@@ -17,7 +17,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
-import { canPublishProducts, deriveGate } from '@/lib/gate';
+import { canManageProducts, deriveGate } from '@/lib/gate';
 import type { Category, Listing, RetailerProfile, Store } from '@/lib/types';
 import { GateNotice } from '@/components/retailer/gate-notice';
 import { Page, PageHeader } from '@/components/ui/page';
@@ -79,7 +79,7 @@ export function ProductWizard({ mode }: { mode: 'create' | 'edit' }) {
 
   const me = useQuery({ queryKey: ['retailer', 'me'], queryFn: () => api<MeResponse>('/retailer/me') });
   const gate = deriveGate(me.data?.retailer, me.data?.store);
-  const canPublish = canPublishProducts(gate);
+  const canManage = canManageProducts(gate);
 
   const categories = useQuery({
     queryKey: ['catalog', 'categories'],
@@ -274,7 +274,7 @@ export function ProductWizard({ mode }: { mode: 'create' | 'edit' }) {
         }
       />
 
-      {!canPublish ? (
+      {!canManage ? (
         <GateNotice gate={gate} />
       ) : (
         <div className="max-w-5xl">
