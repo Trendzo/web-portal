@@ -283,7 +283,13 @@ function VerificationCard() {
  * are handled on /retailer/verification.
  */
 export function StoreKycSection() {
-  const canSeeFees = usePermission('fees.view');
+  const hasFeesPermission = usePermission('fees.view');
+  // Fees apply once the store can sell; the API refuses them before verification.
+  const { data: me } = useQuery({
+    queryKey: ['retailer', 'me'],
+    queryFn: () => api<MeResponse>('/retailer/me'),
+  });
+  const canSeeFees = hasFeesPermission && me?.store?.verifiedAt != null;
   return (
     <div className="space-y-10">
       <section>

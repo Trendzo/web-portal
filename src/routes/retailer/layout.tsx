@@ -13,6 +13,7 @@ import { RoleGate } from '@/components/shell/RoleGate';
 import { StoreOnlineToggle } from '@/components/retailer/StoreOnlineToggle';
 import { ImpersonationBanner } from '@/components/shell/ImpersonationBanner';
 import { ComplianceFloorBanner } from '@/components/shell/ComplianceFloorBanner';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useRetailerBanners } from '@/lib/banner-triggers';
 import { useAuth } from '@/lib/auth';
 import { isOpenToUnverified, isUnverified } from '@/lib/gate';
@@ -120,7 +121,7 @@ function buildGroups(store: Store | null, opts: { unverified: boolean; verificat
 export default function RetailerLayout() {
   // Reuses the same query key as dashboard.tsx — React Query dedups, so this adds
   // no extra network round-trip when both are mounted.
-  const { data } = useQuery({
+  const { data, isPending } = useQuery({
     queryKey: ['retailer', 'me'],
     queryFn: () => api<RetailerMe>('/retailer/me'),
   });
@@ -166,13 +167,21 @@ export default function RetailerLayout() {
   return (
     <RoleGate kind="retailer">
       <ImpersonationBanner />
-      <ComplianceFloorBanner />
+      {/* Performance floors are a verified-only report. */}
+      {data?.store?.verifiedAt ? <ComplianceFloorBanner /> : null}
       <SidebarShell
         kindLabel="Retailer"
         groups={groups}
         searchHint="Search pages, products, orders…"
         paletteScope="retailer"
-        content={unverified && !isOpenToUnverified(pathname) ? <VerificationRequired /> : undefined}
+        content={
+          // Until /me says whether the store is verified, a page that needs it must not
+          // mount: its requests would be refused and it would flash before the prompt.
+          isOpenToUnverified(pathname) ? undefined
+          : isPending ? <Skeleton className="m-8 h-12 w-2/3" />
+          : unverified ? <VerificationRequired />
+          : undefined
+        }
         headerActions={
           showOnlineToggle || showRegister ? (
             <>

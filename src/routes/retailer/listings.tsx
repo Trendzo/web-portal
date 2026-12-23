@@ -51,6 +51,8 @@ export default function RetailerListings() {
   });
   const gate = deriveGate(me.data?.retailer, me.data?.store);
   const canManage = canManageProducts(gate);
+  // Stock health and history come from the inventory API, which needs a verified store.
+  const hasInventory = gate.state === 'ready';
 
   const qc = useQueryClient();
   const bulkStatus = useMutation({
@@ -78,7 +80,7 @@ export default function RetailerListings() {
   const invMeta = useQuery({
     queryKey: ['retailer', 'inventory', 'threshold'],
     queryFn: () => api<{ lowStockThreshold: number }>('/retailer/inventory?page=1&pageSize=1'),
-    enabled: canManage,
+    enabled: hasInventory,
   });
   const threshold = invMeta.data?.lowStockThreshold ?? LOW_STOCK_THRESHOLD;
 
@@ -209,8 +211,8 @@ export default function RetailerListings() {
         <Tabs defaultValue="overview">
           <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="health">Health</TabsTrigger>
-            <TabsTrigger value="history">History</TabsTrigger>
+            {hasInventory && <TabsTrigger value="health">Health</TabsTrigger>}
+            {hasInventory && <TabsTrigger value="history">History</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="overview">
