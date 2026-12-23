@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import RetailerPayoutsUpcoming from './payouts-upcoming';
 import RetailerEarlyDisbursement from './early-disbursement';
+import { AccountStatementBody, TaxStatementsBody } from './statements';
 
 const TONE: Record<PayoutCycleStatus, 'warning' | 'info' | 'success' | 'danger'> = {
   pending: 'warning',
@@ -67,7 +68,7 @@ function PayoutHistoryBody() {
   );
 }
 
-const TAB_KEYS = ['history', 'upcoming', 'early'] as const;
+const TAB_KEYS = ['history', 'upcoming', 'statement', 'tax', 'early'] as const;
 type TabKey = (typeof TAB_KEYS)[number];
 
 function parseTab(v: string | null): TabKey {
@@ -109,10 +110,14 @@ export default function RetailerPayouts() {
         <TabsList>
           <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="upcoming">Upcoming</TabsTrigger>
+          <TabsTrigger value="statement">Statement</TabsTrigger>
+          <TabsTrigger value="tax">TCS &amp; TDS</TabsTrigger>
           <TabsTrigger value="early">Early disbursement</TabsTrigger>
         </TabsList>
         <TabsContent value="history"><PayoutHistoryBody /></TabsContent>
         <TabsContent value="upcoming"><RetailerPayoutsUpcoming /></TabsContent>
+        <TabsContent value="statement"><AccountStatementBody /></TabsContent>
+        <TabsContent value="tax"><TaxStatementsBody /></TabsContent>
         <TabsContent value="early"><RetailerEarlyDisbursement /></TabsContent>
       </Tabs>
     </Page>

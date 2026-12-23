@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Download } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatAge } from '@/lib/status';
+import { recentQuarters } from '@/lib/periods';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Empty } from '@/components/ui/empty';
@@ -18,21 +19,6 @@ const istNow = () => new Date(Date.now() + 5.5 * 3_600_000);
 function lastMonth(): string {
   const ist = istNow();
   return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
-}
-
-/** The last eight completed quarters, newest first, as `YYYY-Qn` (YYYY = the financial year's first year). */
-function recentQuarters(): { value: string; label: string }[] {
-  const ist = istNow();
-  // Months since April 2000, so quarter arithmetic ignores year ends.
-  const index = (ist.getUTCFullYear() - 2000) * 12 + ist.getUTCMonth() - 3;
-  const current = Math.floor(index / 3);
-  const names = ['Apr–Jun', 'Jul–Sep', 'Oct–Dec', 'Jan–Mar'];
-  return Array.from({ length: 8 }, (_, i) => {
-    const q = current - 1 - i;
-    const fy = 2000 + Math.floor(q / 4);
-    const n = ((q % 4) + 4) % 4;
-    return { value: `${fy}-Q${n + 1}`, label: `${names[n]} · FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')}` };
-  });
 }
 
 /**

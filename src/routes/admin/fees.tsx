@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, ApiError } from '@/lib/api';
 import { deliveryMethodLabel, formatPaise } from '@/lib/status';
-import type { DeliveryMethod, FeesConfig } from '@/lib/types';
+import type { DeliveryMethod, FeesConfig, TdsRule } from '@/lib/types';
 import { SectionHeading } from '@/components/ui/page';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -20,7 +20,10 @@ type Draft = {
   /** Local date-time (datetime-local) the new TCS rate starts. */
   tcsEffectiveFrom: string;
   couponGstMode: 'customer' | 'platform';
+  tds: Omit<TdsRule, 'effectiveFrom'> & { effectiveFrom: string };
 };
+
+const TDS_OFF = { rateBp: 0, noPanRateBp: 0, thresholdPaise: 0, base: 'gross' as const };
 
 /** Midnight tomorrow, local, as a datetime-local value: a rate change starts on a day boundary by default. */
 function defaultEffectiveFrom(): string {
@@ -43,6 +46,10 @@ function buildDraft(d: FeesConfig): Draft {
     tcsRateBp: d.tcsRateBp,
     tcsEffectiveFrom: defaultEffectiveFrom(),
     couponGstMode: d.couponGstMode,
+    tds: {
+      ...(d.tds ?? TDS_OFF),
+      effectiveFrom: defaultEffectiveFrom(),
+    },
   };
 }
 
@@ -53,6 +60,7 @@ function diffDraft(server: Draft, draft: Draft) {
     tcsRateBp?: number;
     tcsEffectiveFrom?: string;
     couponGstMode?: 'customer' | 'platform';
+    tds?: TdsRule;
   } = {};
   const fee: Partial<Record<DeliveryMethod, number>> = {};
   for (const m of Object.keys(server.baseDeliveryFee) as DeliveryMethod[]) {
@@ -65,6 +73,15 @@ function diffDraft(server: Draft, draft: Draft) {
     out.tcsEffectiveFrom = new Date(draft.tcsEffectiveFrom).toISOString();
   }
   if (server.couponGstMode !== draft.couponGstMode) out.couponGstMode = draft.couponGstMode;
+  const { rateBp, noPanRateBp, thresholdPaise, base } = draft.tds;
+  if (
+    server.tds.rateBp !== rateBp ||
+    server.tds.noPanRateBp !== noPanRateBp ||
+    server.tds.thresholdPaise !== thresholdPaise ||
+    server.tds.base !== base
+  ) {
+    out.tds = { rateBp, noPanRateBp, thresholdPaise, base, effectiveFrom: new Date(draft.tds.effectiveFrom).toISOString() };
+  }
   return out;
 }
 
@@ -236,6 +253,66 @@ export function FeesPanel() {
                 as paid by ClosetX. {formatChanged(data.lastChanged.coupon_gst_mode)}
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardContent className="p-6">
+            <SectionHeading kicker="Tax" title="TDS under 194-O" />
+            <p className="mt-1 text-[12px] text-ink-3">
+              {data.tds ? 'Deducted from seller settlements.' : 'Switched off: no rule has started.'} Confirm the figures with your
+              accountant before setting them.
+            </p>
+            <div className="mt-3 flex flex-wrap items-end gap-3 text-[12px] text-ink-3">
+              {(
+                [
+                  ['rateBp', 'Rate (%)', 100],
+                  ['noPanRateBp', 'Rate without PAN (%)', 100],
+                  ['thresholdPaise', 'Individual/HUF exempt up to (₹ a year)', 100],
+                ] as const
+              ).map(([key, label, scale]) => (
+                <label key={key}>
+                  {label}
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={(draft.tds[key] / scale).toString()}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      if (!Number.isFinite(v)) return;
+                      setDraft({ ...draft, tds: { ...draft.tds, [key]: Math.round(v * scale) } });
+                    }}
+                    className="mt-1 block w-40 rounded border border-line-2 bg-bg px-2 py-1 text-right font-mono text-[13px] text-ink"
+                  />
+                </label>
+              ))}
+              <label>
+                Charged on
+                <select
+                  value={draft.tds.base}
+                  onChange={(e) => setDraft({ ...draft, tds: { ...draft.tds, base: e.target.value as 'taxable' | 'gross' } })}
+                  className="mt-1 block rounded border border-line-2 bg-bg px-2 py-1 text-[13px] text-ink"
+                >
+                  <option value="gross">Sale value including GST</option>
+                  <option value="taxable">Sale value before GST</option>
+                </select>
+              </label>
+              <label>
+                Starts on
+                <input
+                  type="datetime-local"
+                  value={draft.tds.effectiveFrom}
+                  onChange={(e) => setDraft({ ...draft, tds: { ...draft.tds, effectiveFrom: e.target.value } })}
+                  className="mt-1 block rounded border border-line-2 bg-bg px-2 py-1 text-[13px] text-ink"
+                />
+              </label>
+            </div>
+            {data.tdsUpcoming.map((u) => (
+              <p key={u.effectiveFrom} className="mt-1 text-[11px] text-ink-4">
+                Scheduled: {(u.rateBp / 100).toFixed(2)}% from {new Date(u.effectiveFrom).toLocaleString('en-IN')}
+              </p>
+            ))}
           </CardContent>
         </Card>
 

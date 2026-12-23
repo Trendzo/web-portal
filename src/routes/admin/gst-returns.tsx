@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button';
 import { Empty } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
 import { GstExportsPanel } from '@/components/gst-exports-panel';
+import { recentQuarters } from '@/lib/periods';
+import { useServerCsv } from '@/lib/csv';
 
 const KIND_LABEL: Record<GstReturnFile['kind'], string> = {
   gstr1: 'GSTR-1 (ClosetX commission invoices)',
@@ -24,6 +26,25 @@ function lastIstMonth(): string {
   const ist = new Date(Date.now() + 5.5 * 3_600_000);
   const m = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() - 1, 1));
   return `${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** The quarter's deductions per seller, to prepare the 26Q return from. */
+function TdsRegisterDownload() {
+  const [period, setPeriod] = useState(() => recentQuarters(true)[0]!.value);
+  const download = useServerCsv(`tds-194o-${period}`, '/admin/tds-register.csv', { period });
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="text-[12px] text-ink-3">
+        Quarter
+        <select value={period} onChange={(e) => setPeriod(e.target.value)} className="mt-1 block rounded-md border border-line bg-bg px-2.5 py-1.5 text-[13px] text-ink">
+          {recentQuarters(true).map((q) => (
+            <option key={q.value} value={q.value}>{q.label}</option>
+          ))}
+        </select>
+      </label>
+      <Button size="sm" variant="outline" onClick={() => void download()}>Download CSV</Button>
+    </div>
+  );
 }
 
 export function GstReturnsPanel() {
@@ -142,6 +163,11 @@ export function GstReturnsPanel() {
       <div className="mt-8">
         <SectionHeading kicker="ClosetX" title="GSTR-1 upload file" />
         <GstExportsPanel path="/admin/gst-exports" frequency="monthly" />
+      </div>
+
+      <div className="mt-8">
+        <SectionHeading kicker="Income tax" title="TDS deducted under 194-O" />
+        <TdsRegisterDownload />
       </div>
     </div>
   );

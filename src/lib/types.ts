@@ -1487,6 +1487,14 @@ export type AiListingQuota = {
 // §12 Fees and Charges
 // ─────────────────────────────────────────────────────────────────────
 
+export type TdsRule = {
+  rateBp: number;
+  noPanRateBp: number;
+  thresholdPaise: number;
+  base: 'taxable' | 'gross';
+  effectiveFrom: string;
+};
+
 export type FeesConfig = {
   defaultPlatformFeeBp: number;
   surgeMultiplier: number;
@@ -1495,6 +1503,9 @@ export type FeesConfig = {
   couponGstMode: 'customer' | 'platform';
   /** TCS rates scheduled to start in the future. */
   tcsUpcoming: Array<{ rateBp: number; effectiveFrom: string }>;
+  /** The TDS (194-O) rule in force; null while it is switched off. */
+  tds: TdsRule | null;
+  tdsUpcoming: TdsRule[];
   intraStateSplit: { cgstBp: number; sgstBp: number };
   interStateSplit: { igstBp: number };
   delivery: Record<DeliveryMethod, { baseFeePaise: number; perKmFeePaise: number }>;
@@ -1747,7 +1758,9 @@ export type BillingStatement = {
   ordersCount: number;
   grossPaise: number;
   commissionPaise: number;
+  commissionTaxPaise: number;
   tcsPaise: number;
+  tdsPaise: number;
   refundsPaise: number;
   holdsPaise: number;
   adjustmentsPaise: number;

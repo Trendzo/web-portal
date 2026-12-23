@@ -10,6 +10,8 @@ export function mockFeesConfig(): FeesConfig {
     tcsRateBp: 100, // 1%
     couponGstMode: 'platform',
     tcsUpcoming: [],
+    tds: null,
+    tdsUpcoming: [],
     intraStateSplit: { cgstBp: 250, sgstBp: 250 },
     interStateSplit: { igstBp: 500 },
     delivery: {
