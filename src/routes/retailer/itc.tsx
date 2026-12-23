@@ -320,7 +320,7 @@ export default function RetailerItc() {
                   After filing this month's GSTR-3B, mark it here so later months do not claim the same credit again.
                   {data.nextToFile && data.nextToFile !== period && ` Next to mark: ${data.nextToFile}.`}
                 </span>
-                {canManage && data.nextToFile === period && <Button variant="outline" size="sm" onClick={() => file.mutate(true)}>Mark as filed</Button>}
+                {canManage && data.nextToFile === period && period < istToday().slice(0, 7) && <Button variant="outline" size="sm" onClick={() => file.mutate(true)}>Mark as filed</Button>}
               </>
             )}
           </div>
