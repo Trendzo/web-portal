@@ -24,6 +24,8 @@ type Props = {
   loading?: boolean;
   /** Also ask for the second admin's approval id (money actions above the approval threshold). */
   askApprovalId?: boolean;
+  /** Override when the text is not internal, e.g. the retailer reads it. */
+  placeholder?: string;
   onClose: () => void;
   onConfirm: (reason: string, approvalId: string) => void;
 };
@@ -40,6 +42,7 @@ export function ReasonActionDialog({
   confirmLabel,
   danger = false,
   minReasonLength = 3,
+  placeholder = 'Internal reason (logged)',
   loading,
   askApprovalId = false,
   onClose,
@@ -72,7 +75,7 @@ export function ReasonActionDialog({
           </Label>
           <Input
             id="reason-action-input"
-            placeholder="Internal reason (logged)"
+            placeholder={placeholder}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             autoFocus
