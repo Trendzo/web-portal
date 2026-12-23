@@ -49,11 +49,13 @@ export default function AdminComplianceDetail() {
     enabled: Boolean(id),
   });
 
-  // The reviewer starts from whatever has already been recorded on the cycle.
+  // The reviewer starts from whatever has already been recorded on the cycle. Seeded once per
+  // submission: deciding a document refetches the cycle and must not drop unsent field flags.
+  const submission = data ? `${data.id}:${data.status}:${data.submittedAt}` : null;
   useEffect(() => {
     if (!data) return;
     setReviews(Object.fromEntries(data.fields.flatMap((f) => (f.review ? [[f.key, f.review]] : []))));
-  }, [data]);
+  }, [submission]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function refresh() {
     void qc.invalidateQueries({ queryKey: ['admin', 'compliance'] });
@@ -403,6 +405,7 @@ export default function AdminComplianceDetail() {
         title="Send back for changes?"
         description={`${flaggedFields} detail${flaggedFields === 1 ? '' : 's'} and ${rejectedDocs} document${rejectedDocs === 1 ? '' : 's'} are flagged. The retailer fixes only those and resubmits; nothing else is discarded.`}
         confirmLabel="Send back"
+        placeholder="Shown to the retailer"
         loading={decide.isPending}
         onClose={() => setDialog(null)}
         onConfirm={(reason) =>
@@ -418,6 +421,7 @@ export default function AdminComplianceDetail() {
         title="Decline this verification?"
         description="This closes the verification. The retailer sees your reason and starts a fresh draft pre-filled with what they entered."
         confirmLabel="Decline"
+        placeholder="Shown to the retailer"
         danger
         loading={decide.isPending}
         onClose={() => setDialog(null)}
@@ -428,6 +432,7 @@ export default function AdminComplianceDetail() {
         title={`Reject ${rejectDoc?.label ?? 'document'}?`}
         description="Explain what's wrong with this document. The retailer sees this note and re-uploads just this file."
         confirmLabel="Reject document"
+        placeholder="Shown to the retailer"
         danger
         loading={decideDoc.isPending}
         onClose={() => setRejectDoc(null)}
