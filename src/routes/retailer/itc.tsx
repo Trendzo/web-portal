@@ -29,6 +29,7 @@ type Row = {
   suggestion: { kind: Kind; id: string; docNo: string; why: 'number' | 'gstin' } | null;
   claim: Claim | null;
   note: string | null;
+  linked: boolean;
   claimBy: string;
 };
 type TaxHeads = Omit<Heads, 'taxablePaise'>;
@@ -36,6 +37,9 @@ type View = {
   imports: { id: string; source: string; createdAt: string; documents: number; skipped: Record<string, number> }[];
   rows: Row[];
   carried: Row[];
+  claims: Record<string, Heads>;
+  filed: { at: string } | null;
+  nextToFile: string | null;
   worksheet: {
     outwardTaxable: Heads;
     outwardNilRatedPaise: number;
@@ -68,8 +72,10 @@ function message(row: Row): string {
   return `GSTR-2B lists your invoice ${row.line!.docNo} of ${row.line!.docDate} (${side(row.line!)}) which we have no record of. Please send us a copy.`;
 }
 
-function RowCard({ row, books, onSave, onDraft, canManage }: {
+function RowCard({ row, books, claimed, onSave, onDraft, canManage }: {
   row: Row;
+  /** Credit this month's return takes for the line. */
+  claimed: Heads | undefined;
   books: Row[];
   canManage: boolean;
   onSave: (body: { lineKey: string; link: { kind: Kind; id: string } | null; claim: Claim | null; note: string | null }) => void;
@@ -81,7 +87,8 @@ function RowCard({ row, books, onSave, onDraft, canManage }: {
   const save = (over: Partial<{ link: { kind: Kind; id: string } | null; claim: Claim | null; note: string | null }>) =>
     onSave({
       lineKey: line!.key,
-      link: doc ? { kind: doc.kind, id: doc.id } : null,
+      // Only the retailer's own pairing is stored; an automatic match is worked out each time.
+      link: row.linked && doc ? { kind: doc.kind, id: doc.id } : null,
       claim: row.claim,
       note: note.trim() || null,
       ...over,
@@ -105,12 +112,13 @@ function RowCard({ row, books, onSave, onDraft, canManage }: {
         {line && !line.itcAvailable && <div className="text-danger">The portal says credit is not available {line.reason && `(${line.reason})`}.</div>}
         {line?.reverseCharge && <div className="text-ink-3">Reverse charge: taken from your own bill.</div>}
         <div className="text-[12px] text-ink-3">Claim by {row.claimBy}. Accept or reject on the portal's Invoice Management System too.</div>
+        {claimed && <div className="text-ink-3">In this month's return: {rupee(tax(claimed))} of credit{tax(claimed) < 0 ? ' taken back' : ''}.</div>}
         {canManage && line && (
           <div className="flex flex-wrap items-center gap-2">
             <Choice className="w-60" value={row.claim ?? ''} onChange={(e) => save({ claim: (e.target.value || null) as Claim | null })} aria-label="Credit">
-              <option value="">{row.bucket === 'matched' ? 'Claim (matched)' : 'Not decided'}</option>
+              <option value="">{line.docType === 'credit_note' ? 'Take back in full' : row.bucket === 'matched' ? 'Claim (matched)' : 'Not decided'}</option>
               <option value="portal">Claim the portal's figure</option>
-              {doc && <option value="books">Claim my figure (not above the portal's)</option>}
+              {doc && <option value="books">{line.docType === 'credit_note' ? 'Take back only my figure' : "Claim my figure (not above the portal's)"}</option>}
               <option value="deferred">Claim later</option>
               <option value="ineligible">Not claimable</option>
             </Choice>
@@ -124,6 +132,7 @@ function RowCard({ row, books, onSave, onDraft, canManage }: {
                 {books.map((b) => <option key={b.doc!.id} value={`${b.doc!.kind}:${b.doc!.id}`}>{b.doc!.supplierName} {b.doc!.docNo} {b.doc!.docDate}</option>)}
               </Choice>
             )}
+            {row.linked && <Button variant="outline" size="sm" onClick={() => save({ link: null, claim: null })}>Unlink</Button>}
             {!doc && line.docType !== 'credit_note' && <Button variant="outline" size="sm" onClick={() => onDraft(line.key)}>Create draft bill</Button>}
           </div>
         )}
@@ -197,13 +206,20 @@ export default function RetailerItc() {
     enabled: /^\d{4}-\d{2}$/.test(period),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ['retailer', 'finance'] });
+  // An Excel statement names no GSTIN, so the retailer says whose it is.
+  const [own, setOwn] = useState(false);
+  const file = useMutation({
+    mutationFn: (filed: boolean) => api('/retailer/finance/itc/filed', { method: 'PUT', body: { period, filed } }),
+    onSuccess: refresh,
+    onError: (e) => toast.error(errorText(e, 'Could not save')),
+  });
 
   const upload = useMutation({
     mutationFn: async (file: File) => {
       const form = new FormData();
       form.append('file', file);
       const token = getToken();
-      const res = await fetch(`${BASE}/retailer/finance/itc/imports?period=${period}`, {
+      const res = await fetch(`${BASE}/retailer/finance/itc/imports?period=${period}${own ? '&own=true' : ''}`, {
         method: 'POST',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: form,
@@ -232,9 +248,17 @@ export default function RetailerItc() {
     onError: (e) => toast.error(errorText(e, 'Could not create the draft')),
   });
 
-  const books = data?.rows.filter((r) => r.bucket === 'missing_in_portal') ?? [];
+  const books = data ? [...data.rows, ...data.carried].filter((r) => r.bucket === 'missing_in_portal') : [];
   const card = (row: Row) => (
-    <RowCard key={row.line?.key ?? `${row.doc!.kind}:${row.doc!.id}`} row={row} books={books} canManage={canManage} onSave={decide.mutate} onDraft={draft.mutate} />
+    <RowCard
+      key={row.line?.key ?? `${row.doc!.kind}:${row.doc!.id}`}
+      row={row}
+      books={books}
+      claimed={row.line ? data?.claims[row.line.key] : undefined}
+      canManage={canManage && !data?.filed}
+      onSave={decide.mutate}
+      onDraft={draft.mutate}
+    />
   );
   return (
     <Page>
@@ -248,7 +272,13 @@ export default function RetailerItc() {
             {canManage && (
               <label className="text-[13px]">
                 <span className="mr-2 text-ink-3">GSTR-2B (JSON or Excel)</span>
-                <input type="file" accept=".json,.xlsx" disabled={upload.isPending} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ''; }} />
+                <input type="file" accept=".json,.xlsx" disabled={upload.isPending || !!data?.filed} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ''; }} />
+              </label>
+            )}
+            {canManage && (
+              <label className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
+                <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} />
+                An Excel file I upload is for my own GSTIN
               </label>
             )}
           </div>
@@ -258,7 +288,9 @@ export default function RetailerItc() {
         <div className="space-y-4">
           {data.imports.length === 0 && <Empty kicker="No statement" title="Nothing uploaded for this month yet." />}
           {data.imports.some((i) => Object.keys(i.skipped).length > 0) && (
-            <div className="text-[13px] text-ink-3">Imports and input service distributor entries in the file are not reconciled here; see them on the portal.</div>
+            <div className="text-[13px] text-ink-3">
+              Not reconciled here, see them on the portal: {[...new Set(data.imports.flatMap((i) => Object.keys(i.skipped)))].join(', ')}.
+            </div>
           )}
           {BUCKETS.map(([bucket, title]) => {
             const list = data.rows.filter((r) => r.bucket === bucket);
@@ -276,6 +308,22 @@ export default function RetailerItc() {
             </section>
           )}
           <Worksheet data={data} />
+          <div className="flex flex-wrap items-center gap-3 text-[13px]">
+            {data.filed ? (
+              <>
+                <span className="text-ink-3">Marked as filed: these figures are fixed.</span>
+                {canManage && <Button variant="outline" size="sm" onClick={() => file.mutate(false)}>Reopen</Button>}
+              </>
+            ) : (
+              <>
+                <span className="text-ink-3">
+                  After filing this month's GSTR-3B, mark it here so later months do not claim the same credit again.
+                  {data.nextToFile && data.nextToFile !== period && ` Next to mark: ${data.nextToFile}.`}
+                </span>
+                {canManage && data.nextToFile === period && <Button variant="outline" size="sm" onClick={() => file.mutate(true)}>Mark as filed</Button>}
+              </>
+            )}
+          </div>
         </div>
       )}
     </Page>
