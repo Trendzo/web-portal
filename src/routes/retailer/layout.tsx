@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, BarChart3, Bell, Building2, CalendarDays, FileText, FileSpreadsheet, LayoutDashboard, Package, Pencil, Receipt, ScanLine, ShieldCheck, Tag, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, BarChart3, Bell, Building2, CalendarDays, FileText, FileSpreadsheet, LayoutDashboard, Package, Pencil, Receipt, ScanLine, ShieldCheck, ShoppingBag, Tag, Users, Wallet } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import {
@@ -88,6 +88,7 @@ function buildGroups(store: Store | null, opts: { unverified: boolean; verificat
         // early-disbursement) stay registered so cross-links and bookmarks work.
         { to: '/retailer/invoices', label: 'Invoices', end: true, icon: FileText, action: 'invoicing.view' },
         { to: '/retailer/payouts', label: 'Payouts', end: true, icon: Wallet, action: 'payouts.view' },
+        { to: '/retailer/purchases', label: 'Purchases', end: false, icon: ShoppingBag, action: 'finance.view' },
         { to: '/retailer/gst-export', label: 'CA export', end: true, icon: FileSpreadsheet, action: 'gst.export' },
       ],
     }] : []),
