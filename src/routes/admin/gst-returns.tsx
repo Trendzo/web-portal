@@ -30,7 +30,7 @@ function ItcStatus() {
   const { data, error } = useQuery({
     queryKey: ['admin', 'itc', asked],
     queryFn: () =>
-      api<{ counts: Record<string, number> }>(`/admin/invoicing/itc-reconciliation?storeId=${encodeURIComponent(asked!.storeId)}&period=${asked!.period}`),
+      api<{ counts: Record<string, number> }>(`/admin/itc-reconciliation?storeId=${encodeURIComponent(asked!.storeId)}&period=${asked!.period}`),
     enabled: asked !== null,
   });
   return (
