@@ -95,6 +95,7 @@ import RetailerTaxInvoiceDetail from './retailer/tax-invoice-detail';
 import RetailerCommissionInvoices from './retailer/commission-invoices';
 import RetailerInvoices from './retailer/invoices';
 import RetailerBillingStatements from './retailer/billing-statements';
+import RetailerGstExport from './retailer/gst-export';
 import RetailerBillingStatementDetail from './retailer/billing-statement-detail';
 import RetailerPayouts from './retailer/payouts';
 import RetailerPayoutDetail from './retailer/payout-detail';
@@ -392,6 +393,7 @@ export const router = createBrowserRouter([
       { path: 'tax-invoices/:id', element: <RetailerTaxInvoiceDetail /> },
       // §18 Settlement
       { path: 'commission-invoices', element: <RetailerCommissionInvoices /> },
+      { path: 'gst-export', element: <RetailerGstExport /> },
       { path: 'billing-statements', element: <RetailerBillingStatements /> },
       { path: 'billing-statements/:id', element: <RetailerBillingStatementDetail /> },
       { path: 'payouts', element: <RetailerPayouts /> },

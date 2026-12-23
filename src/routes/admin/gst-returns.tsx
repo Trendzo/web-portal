@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
+import { GstExportsPanel } from '@/components/gst-exports-panel';
 
 const KIND_LABEL: Record<GstReturnFile['kind'], string> = {
   gstr1: 'GSTR-1 (ClosetX commission invoices)',
@@ -137,6 +138,11 @@ export function GstReturnsPanel() {
           ))}
         </div>
       )}
+
+      <div className="mt-8">
+        <SectionHeading kicker="ClosetX" title="GSTR-1 upload file" />
+        <GstExportsPanel path="/admin/gst-exports" frequency="monthly" />
+      </div>
     </div>
   );
 }
