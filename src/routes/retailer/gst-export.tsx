@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
-import { SectionHeading } from '@/components/ui/page';
+import { Page, PageHeader } from '@/components/ui/page';
 import { Skeleton } from '@/components/ui/skeleton';
 import { GstExportsPanel, type FilingFrequency } from '@/components/gst-exports-panel';
 
@@ -22,8 +22,8 @@ export default function RetailerGstExport() {
   }
 
   return (
-    <div>
-      <SectionHeading kicker="Finance" title="CA export" />
+    <Page>
+      <PageHeader kicker="Finance" title="CA export" />
       <label className="mb-4 block text-[12px] text-ink-3">
         You file GSTR-1
         <select
@@ -36,6 +36,6 @@ export default function RetailerGstExport() {
         </select>
       </label>
       {me.isLoading ? <Skeleton className="h-40" /> : <GstExportsPanel path="/retailer/reports/gst/exports" frequency={frequency} />}
-    </div>
+    </Page>
   );
 }
